@@ -5,6 +5,7 @@ import {
   Users,
   ShoppingBag,
   IndianRupee,
+  Coins,
   Plus,
   Edit2,
   Trash2,
@@ -2345,20 +2346,14 @@ export const AdminPanel: React.FC = () => {
                                   <UserCog size={11} />
                                   Edit
                                 </button>
-                                {/* <button
-                                  onClick={() => handleToggleUserStatus(u)}
-                                  className="px-2 py-1 bg-slate-955 hover:bg-slate-850 border border-slate-800 text-[10px] font-bold rounded cursor-pointer transition-colors"
-                                  title="Toggle Active/Inactive"
-                                >
-                                  Toggle Status
-                                </button>
                                 <button
                                   onClick={() => handleOpenWalletModal(u)}
-                                  className="px-2 py-1 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-[10px] font-bold text-amber-500 rounded cursor-pointer transition-colors"
-                                  title="Credit/Debit Wallet"
+                                  className="px-2 py-1 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-[10px] font-bold text-emerald-400 rounded cursor-pointer transition-colors flex items-center gap-1"
+                                  title="Add / Deduct Points & Wallet Balance"
                                 >
-                                  Adjust Bal
-                                </button> */}
+                                  <Coins size={11} />
+                                  Adjust Points
+                                </button>
                                 <button
                                   onClick={() => handleOpenCredentialsModal(u)}
                                   className="px-2 py-1 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-[10px] font-bold text-blue-400 rounded cursor-pointer transition-colors flex items-center gap-1"
@@ -2458,12 +2453,10 @@ export const AdminPanel: React.FC = () => {
                             <UserCog size={11} />
                             Edit
                           </button>
-                          {/* <button onClick={() => handleToggleUserStatus(u)} className="flex-1 py-1.5 bg-slate-950 hover:bg-slate-850 border border-slate-800 text-[10px] font-bold rounded cursor-pointer transition-colors text-center text-slate-355 hover:text-white">
-                            Toggle Status
+                          <button onClick={() => handleOpenWalletModal(u)} className="flex-1 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-[10px] font-bold text-emerald-400 rounded cursor-pointer transition-colors text-center flex items-center justify-center gap-1">
+                            <Coins size={11} />
+                            Points
                           </button>
-                          <button onClick={() => handleOpenWalletModal(u)} className="flex-1 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-[10px] font-bold text-amber-500 rounded cursor-pointer transition-colors text-center">
-                            Adjust Balance
-                          </button> */}
                           <button onClick={() => handleOpenCredentialsModal(u)} className="flex-1 py-1.5 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-[10px] font-bold text-blue-400 rounded cursor-pointer transition-colors text-center flex items-center justify-center gap-1">
                             <Key size={11} />
                             Credentials
@@ -4496,8 +4489,8 @@ export const AdminPanel: React.FC = () => {
           <div className="bg-slate-900 border border-slate-850 rounded-2xl max-w-sm w-full overflow-hidden shadow-2xl animate-scale-up">
             <div className="flex items-center justify-between border-b border-slate-850 px-6 py-4 bg-slate-950/60 font-sans">
               <h3 className="text-sm font-black text-slate-100 flex items-center gap-1.5">
-                <IndianRupee size={16} className="text-amber-500" />
-                <span>Adjust Wallet Balance</span>
+                <Coins size={16} className="text-amber-500" />
+                <span>Adjust Points & Wallet Balance</span>
               </h3>
               <button
                 onClick={() => setIsWalletModalOpen(false)}
@@ -5049,26 +5042,17 @@ export const AdminPanel: React.FC = () => {
               {/* Modal Footer with Actions */}
               <div className="p-4 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  {/* <button
-                    type="button"
-                    onClick={() => {
-                      handleToggleUserStatus(selectedDetailsUser);
-                      setIsUserDetailsModalOpen(false);
-                    }}
-                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-750 text-slate-300 rounded-lg text-xs font-bold transition-colors cursor-pointer"
-                  >
-                    Toggle Status
-                  </button>
                   <button
                     type="button"
                     onClick={() => {
                       setIsUserDetailsModalOpen(false);
                       handleOpenWalletModal(selectedDetailsUser);
                     }}
-                    className="px-3 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 rounded-lg text-xs font-bold transition-colors cursor-pointer"
+                    className="px-3 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
                   >
-                    Adjust Balance
-                  </button> */}
+                    <Coins size={12} />
+                    Adjust Points
+                  </button>
                   <button
                     type="button"
                     onClick={() => {
