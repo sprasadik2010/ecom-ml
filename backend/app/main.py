@@ -1118,9 +1118,13 @@ def admin_update_order_status(
     if status_data.status not in ["pending", "completed", "cancelled"]:
         raise HTTPException(status_code=400, detail="Invalid status.")
         
-    if status_data.status == "completed" and order.status != "completed":
+    if status_data.status == "completed":
+        if order.status == "completed":
+            return order
         order = crud.complete_checkout(db, order)
-    elif status_data.status == "cancelled" and order.status != "cancelled":
+    elif status_data.status == "cancelled":
+        if order.status == "cancelled":
+            return order
         if order.status == "pending":
             for item in order.items:
                 product = db.query(models.Product).filter(models.Product.id == item.product_id).first()

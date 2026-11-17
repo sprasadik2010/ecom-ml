@@ -281,6 +281,17 @@ export const AdminPanel: React.FC = () => {
   const [syncingAllImages, setSyncingAllImages] = useState(false);
   const [savingImgbbKey, setSavingImgbbKey] = useState(false);
 
+  // In-flight action tracking to prevent multi-tapping on slow networks
+  const [updatingOrderId, setUpdatingOrderId] = useState<number | null>(null);
+  const [markingDeliveredOrderId, setMarkingDeliveredOrderId] = useState<number | null>(null);
+  const [togglingUserId, setTogglingUserId] = useState<number | null>(null);
+  const [isSubmittingWallet, setIsSubmittingWallet] = useState(false);
+  const [isSubmittingProduct, setIsSubmittingProduct] = useState(false);
+  const [deletingProductId, setDeletingProductId] = useState<number | null>(null);
+  const [isSubmittingCategory, setIsSubmittingCategory] = useState(false);
+  const [deletingCategoryId, setDeletingCategoryId] = useState<number | null>(null);
+  const [isSubmittingDispatch, setIsSubmittingDispatch] = useState(false);
+
   // Dispatch Management State
   const [isDispatchModalOpen, setIsDispatchModalOpen] = useState(false);
   const [selectedDispatchOrder, setSelectedDispatchOrder] = useState<OrderListItem | null>(null);
@@ -484,6 +495,7 @@ export const AdminPanel: React.FC = () => {
   };
 
   const handleSaveImgbbKey = async () => {
+    if (savingImgbbKey) return;
     if (!imgbbApiKeyInput.trim()) {
       triggerError('Please enter a valid ImgBB API Key.');
       return;
@@ -514,6 +526,7 @@ export const AdminPanel: React.FC = () => {
   };
 
   const handleTestImgbbKey = async () => {
+    if (testingImgbb) return;
     setTestingImgbb(true);
     try {
       const payload = imgbbApiKeyInput.trim() ? { api_key: imgbbApiKeyInput.trim() } : {};
@@ -538,6 +551,7 @@ export const AdminPanel: React.FC = () => {
   };
 
   const handleSyncAllImages = async () => {
+    if (syncingAllImages) return;
     setSyncingAllImages(true);
     try {
       const res = await fetch(`${API_BASE_URL}/admin/imgbb/sync-all`, {
@@ -765,6 +779,7 @@ export const AdminPanel: React.FC = () => {
 
   const handleSaveEditUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingEditUser) return;
     if (!editUserTarget) return;
 
     if (!editUserForm.full_name.trim()) {
@@ -921,6 +936,7 @@ export const AdminPanel: React.FC = () => {
   };
 
   const handleProcessMonthlyRewards = async () => {
+    if (processingRewards) return;
     setProcessingRewards(true);
     try {
       const res = await fetch(`${API_BASE_URL}/admin/rewards/process`, {
@@ -970,6 +986,7 @@ export const AdminPanel: React.FC = () => {
   }, [activeTab, token]);
 
   const handleRefresh = () => {
+    if (loading) return;
     loadTabData(activeTab);
   };
 
@@ -1044,11 +1061,13 @@ export const AdminPanel: React.FC = () => {
 
   const handleCategorySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingCategory) return;
     if (!categoryForm.name) {
       triggerError('Please provide a category name.');
       return;
     }
 
+    setIsSubmittingCategory(true);
     try {
       const url = editingCategory
         ? `${API_BASE_URL}/admin/categories/${editingCategory.id}`
@@ -1075,14 +1094,18 @@ export const AdminPanel: React.FC = () => {
       fetchCategories();
     } catch (err: any) {
       triggerError(err.message || 'Error saving category.');
+    } finally {
+      setIsSubmittingCategory(false);
     }
   };
 
   const handleDeleteCategory = async (catId: number) => {
+    if (deletingCategoryId) return;
     if (!window.confirm('Are you sure you want to delete this category? Products under it will need to be reassigned.')) {
       return;
     }
 
+    setDeletingCategoryId(catId);
     try {
       const res = await fetch(`${API_BASE_URL}/admin/categories/${catId}`, {
         method: 'DELETE',
@@ -1100,11 +1123,14 @@ export const AdminPanel: React.FC = () => {
       fetchCategories();
     } catch (err: any) {
       triggerError(err.message || 'Error deleting category.');
+    } finally {
+      setDeletingCategoryId(null);
     }
   };
 
   const handleProductSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingProduct) return;
     if (!productForm.name || productForm.price <= 0 || productForm.sw <= 0) {
       triggerError('Please fill in Name, Price, and Sales Wallet (SW) values.');
       return;
@@ -1114,6 +1140,7 @@ export const AdminPanel: React.FC = () => {
       return;
     }
 
+    setIsSubmittingProduct(true);
     try {
       const url = editingProduct
         ? `${API_BASE_URL}/admin/products/${editingProduct.id}`
@@ -1140,11 +1167,15 @@ export const AdminPanel: React.FC = () => {
       fetchProducts();
     } catch (err: any) {
       triggerError(err.message || 'Product save failed.');
+    } finally {
+      setIsSubmittingProduct(false);
     }
   };
 
   const handleDeleteProduct = async (id: number) => {
+    if (deletingProductId) return;
     if (!window.confirm('Are you sure you want to delete this product?')) return;
+    setDeletingProductId(id);
     try {
       const res = await fetch(`${API_BASE_URL}/admin/products/${id}`, {
         method: 'DELETE',
@@ -1155,11 +1186,15 @@ export const AdminPanel: React.FC = () => {
       fetchProducts();
     } catch (err: any) {
       triggerError(err.message || 'Could not delete product.');
+    } finally {
+      setDeletingProductId(null);
     }
   };
 
   // User Operations
   const handleToggleUserStatus = async (user: UserListItem) => {
+    if (togglingUserId) return;
+    setTogglingUserId(user.id);
     const nextStatus = user.status === 'active' ? 'inactive' : 'active';
     try {
       const res = await fetch(`${API_BASE_URL}/admin/users/${user.id}/status`, {
@@ -1175,6 +1210,8 @@ export const AdminPanel: React.FC = () => {
       fetchUsers();
     } catch (err: any) {
       triggerError(err.message || 'Status change failed.');
+    } finally {
+      setTogglingUserId(null);
     }
   };
 
@@ -1186,12 +1223,14 @@ export const AdminPanel: React.FC = () => {
 
   const handleWalletSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingWallet) return;
     if (!walletTargetUser) return;
     if (walletForm.amount === 0 || !walletForm.description.trim()) {
       triggerError('Please enter a non-zero adjustment amount and reference details.');
       return;
     }
 
+    setIsSubmittingWallet(true);
     try {
       const res = await fetch(`${API_BASE_URL}/admin/users/${walletTargetUser.id}/wallet`, {
         method: 'PUT',
@@ -1207,6 +1246,8 @@ export const AdminPanel: React.FC = () => {
       fetchUsers();
     } catch (err: any) {
       triggerError(err.message || 'Wallet adjustment failed.');
+    } finally {
+      setIsSubmittingWallet(false);
     }
   };
 
@@ -1222,6 +1263,7 @@ export const AdminPanel: React.FC = () => {
 
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingCredentials) return;
     if (!credentialsTargetUser) return;
 
     const trimmedUsername = credentialsForm.username.trim().toLowerCase();
@@ -1297,6 +1339,8 @@ export const AdminPanel: React.FC = () => {
 
   // Order Operations
   const handleUpdateOrderStatus = async (orderId: number, nextStatus: 'completed' | 'cancelled') => {
+    if (updatingOrderId) return;
+    setUpdatingOrderId(orderId);
     try {
       const res = await fetch(`${API_BASE_URL}/admin/orders/${orderId}/status`, {
         method: 'PUT',
@@ -1315,12 +1359,11 @@ export const AdminPanel: React.FC = () => {
       } else {
         triggerSuccess(`Order #${orderId} cancelled. Inventory stock restored.`);
       }
-      fetchOrders();
-      fetchUsers();
-      fetchCommissions();
-      fetchRewards();
+      await Promise.all([fetchOrders(), fetchUsers(), fetchCommissions(), fetchRewards(), fetchStats()]);
     } catch (err: any) {
       triggerError(err.message || 'Order adjustment failed.');
+    } finally {
+      setUpdatingOrderId(null);
     }
   };
 
@@ -1339,12 +1382,14 @@ export const AdminPanel: React.FC = () => {
 
   const handleDispatchSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingDispatch) return;
     if (!selectedDispatchOrder) return;
     if (dispatchForm.dispatch_status === 'dispatched' && !dispatchForm.tracking_number.trim()) {
       triggerError('Please enter a postal tracking / consignment number (e.g. EK123456789IN).');
       return;
     }
 
+    setIsSubmittingDispatch(true);
     try {
       const res = await fetch(`${API_BASE_URL}/admin/orders/${selectedDispatchOrder.id}/dispatch`, {
         method: 'PUT',
@@ -1365,10 +1410,14 @@ export const AdminPanel: React.FC = () => {
       fetchOrders();
     } catch (err: any) {
       triggerError(err.message || 'Error updating dispatch tracking.');
+    } finally {
+      setIsSubmittingDispatch(false);
     }
   };
 
   const handleQuickMarkDelivered = async (orderId: number) => {
+    if (markingDeliveredOrderId) return;
+    setMarkingDeliveredOrderId(orderId);
     try {
       const res = await fetch(`${API_BASE_URL}/admin/orders/${orderId}/dispatch`, {
         method: 'PUT',
@@ -1392,6 +1441,8 @@ export const AdminPanel: React.FC = () => {
       fetchOrders();
     } catch (err: any) {
       triggerError(err.message || 'Error marking order delivered.');
+    } finally {
+      setMarkingDeliveredOrderId(null);
     }
   };
 
@@ -1578,7 +1629,8 @@ export const AdminPanel: React.FC = () => {
         <div className="flex items-center gap-2 self-start md:self-center flex-wrap">
           <button
             onClick={handleRefresh}
-            className="flex items-center gap-1.5 px-4 py-1.5 bg-slate-950 hover:bg-slate-850 border border-slate-800 text-slate-300 hover:text-slate-100 rounded-full font-bold text-xs cursor-pointer transition-colors shadow-sm"
+            disabled={loading}
+            className="flex items-center gap-1.5 px-4 py-1.5 bg-slate-950 hover:bg-slate-850 border border-slate-800 text-slate-300 hover:text-slate-100 rounded-full font-bold text-xs cursor-pointer transition-colors shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <RefreshCw size={13} className={loading ? 'animate-spin text-amber-500' : ''} />
             <span>Refresh Data</span>
@@ -1926,10 +1978,11 @@ export const AdminPanel: React.FC = () => {
                               </button>
                               <button
                                 onClick={() => handleDeleteProduct(p.id)}
-                                className="p-1 hover:bg-red-500/10 text-slate-400 hover:text-red-550 rounded transition-colors cursor-pointer"
+                                disabled={deletingProductId === p.id}
+                                className="p-1 hover:bg-red-500/10 text-slate-400 hover:text-red-550 rounded transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                                 title="Delete"
                               >
-                                <Trash2 size={13} />
+                                {deletingProductId === p.id ? <RefreshCw size={13} className="animate-spin text-red-400" /> : <Trash2 size={13} />}
                               </button>
                             </div>
                           </td>
@@ -2009,8 +2062,8 @@ export const AdminPanel: React.FC = () => {
                             <button onClick={() => handleOpenEditProduct(p)} className="p-1.5 bg-slate-950 border border-slate-800 text-slate-450 hover:text-slate-100 rounded transition-colors" title="Edit">
                               <Edit2 size={12} />
                             </button>
-                            <button onClick={() => handleDeleteProduct(p.id)} className="p-1.5 bg-red-500/5 border border-red-500/10 text-slate-450 hover:text-red-500 rounded transition-colors" title="Delete">
-                              <Trash2 size={12} />
+                            <button onClick={() => handleDeleteProduct(p.id)} disabled={deletingProductId === p.id} className="p-1.5 bg-red-500/5 border border-red-500/10 text-slate-450 hover:text-red-500 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Delete">
+                              {deletingProductId === p.id ? <RefreshCw size={12} className="animate-spin text-red-400" /> : <Trash2 size={12} />}
                             </button>
                           </div>
                         </div>
@@ -2097,10 +2150,11 @@ export const AdminPanel: React.FC = () => {
                               </button>
                               <button
                                 onClick={() => handleDeleteCategory(c.id)}
-                                className="p-1.5 hover:bg-red-500/10 text-slate-450 hover:text-red-550 rounded transition-colors cursor-pointer"
+                                disabled={deletingCategoryId === c.id}
+                                className="p-1.5 hover:bg-red-500/10 text-slate-450 hover:text-red-550 rounded transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                                 title="Delete"
                               >
-                                <Trash2 size={13} />
+                                {deletingCategoryId === c.id ? <RefreshCw size={13} className="animate-spin text-red-400" /> : <Trash2 size={13} />}
                               </button>
                             </div>
                           </td>
@@ -2143,9 +2197,9 @@ export const AdminPanel: React.FC = () => {
                           <Edit2 size={11} />
                           <span>Edit</span>
                         </button>
-                        <button onClick={() => handleDeleteCategory(c.id)} className="p-1.5 bg-red-500/5 border border-red-500/10 text-slate-400 hover:text-red-550 rounded transition-colors flex items-center gap-1 text-[10px]" title="Delete">
-                          <Trash2 size={11} />
-                          <span>Delete</span>
+                        <button onClick={() => handleDeleteCategory(c.id)} disabled={deletingCategoryId === c.id} className="p-1.5 bg-red-500/5 border border-red-500/10 text-slate-400 hover:text-red-550 rounded transition-colors flex items-center gap-1 text-[10px] disabled:opacity-50 disabled:cursor-not-allowed" title="Delete">
+                          {deletingCategoryId === c.id ? <RefreshCw size={11} className="animate-spin text-red-400" /> : <Trash2 size={11} />}
+                          <span>{deletingCategoryId === c.id ? 'Deleting...' : 'Delete'}</span>
                         </button>
                       </div>
                     </div>
@@ -2863,19 +2917,30 @@ export const AdminPanel: React.FC = () => {
                                   <>
                                     <button
                                       onClick={() => handleUpdateOrderStatus(o.id, 'completed')}
-                                      className="w-full px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold rounded flex items-center justify-center gap-1 text-[11px] shadow-sm cursor-pointer transition-colors"
+                                      disabled={updatingOrderId === o.id}
+                                      className="w-full px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold rounded flex items-center justify-center gap-1 text-[11px] shadow-sm cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                       title="Approve Order & Credit Sales Wallet"
                                     >
-                                      <Check size={12} />
-                                      <span>Approve Payment</span>
+                                      {updatingOrderId === o.id ? (
+                                        <>
+                                          <RefreshCw size={11} className="animate-spin" />
+                                          <span>Approving...</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Check size={12} />
+                                          <span>Approve Payment</span>
+                                        </>
+                                      )}
                                     </button>
                                     <button
                                       onClick={() => handleUpdateOrderStatus(o.id, 'cancelled')}
-                                      className="w-full px-3 py-1 bg-red-500/10 hover:bg-red-500 hover:text-white text-red-400 font-bold rounded border border-red-500/20 flex items-center justify-center gap-1 text-[10px] cursor-pointer transition-colors"
+                                      disabled={updatingOrderId === o.id}
+                                      className="w-full px-3 py-1 bg-red-500/10 hover:bg-red-500 hover:text-white text-red-400 font-bold rounded border border-red-500/20 flex items-center justify-center gap-1 text-[10px] cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                       title="Cancel Order & Restore Stock"
                                     >
                                       <X size={11} />
-                                      <span>Cancel</span>
+                                      <span>{updatingOrderId === o.id ? 'Cancelling...' : 'Cancel'}</span>
                                     </button>
                                   </>
                                 )}
@@ -2915,11 +2980,21 @@ export const AdminPanel: React.FC = () => {
                                     </button>
                                     <button
                                       onClick={() => handleQuickMarkDelivered(o.id)}
-                                      className="w-full px-2.5 py-1 bg-emerald-500/15 hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 font-bold rounded border border-emerald-500/30 flex items-center justify-center gap-1 text-[10px] cursor-pointer transition-colors"
+                                      disabled={markingDeliveredOrderId === o.id}
+                                      className="w-full px-2.5 py-1 bg-emerald-500/15 hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 font-bold rounded border border-emerald-500/30 flex items-center justify-center gap-1 text-[10px] cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                       title="Mark as Delivered to Customer"
                                     >
-                                      <Check size={11} />
-                                      <span>Mark Delivered</span>
+                                      {markingDeliveredOrderId === o.id ? (
+                                        <>
+                                          <RefreshCw size={10} className="animate-spin" />
+                                          <span>Saving...</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Check size={11} />
+                                          <span>Mark Delivered</span>
+                                        </>
+                                      )}
                                     </button>
                                     <button
                                       onClick={() => handlePrintPostalSlip(o)}
@@ -3114,11 +3189,27 @@ export const AdminPanel: React.FC = () => {
                         <div className="pt-2 border-t border-slate-850 flex flex-wrap gap-2">
                           {isPending && (
                             <>
-                              <button onClick={() => handleUpdateOrderStatus(o.id, 'completed')} className="flex-1 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold rounded text-xs flex items-center justify-center gap-1">
-                                <Check size={12} /> Approve
+                              <button
+                                onClick={() => handleUpdateOrderStatus(o.id, 'completed')}
+                                disabled={updatingOrderId === o.id}
+                                className="flex-1 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold rounded text-xs flex items-center justify-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                {updatingOrderId === o.id ? (
+                                  <>
+                                    <RefreshCw size={12} className="animate-spin" /> Approving...
+                                  </>
+                                ) : (
+                                  <>
+                                    <Check size={12} /> Approve
+                                  </>
+                                )}
                               </button>
-                              <button onClick={() => handleUpdateOrderStatus(o.id, 'cancelled')} className="px-3 py-1.5 bg-red-500/10 text-red-400 border border-red-500/20 font-bold rounded text-xs">
-                                Cancel
+                              <button
+                                onClick={() => handleUpdateOrderStatus(o.id, 'cancelled')}
+                                disabled={updatingOrderId === o.id}
+                                className="px-3 py-1.5 bg-red-500/10 text-red-400 border border-red-500/20 font-bold rounded text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                {updatingOrderId === o.id ? 'Cancelling...' : 'Cancel'}
                               </button>
                             </>
                           )}
@@ -3139,8 +3230,18 @@ export const AdminPanel: React.FC = () => {
                               <button onClick={() => handleOpenDispatchModal(o)} className="flex-1 py-1.5 bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold rounded border border-sky-500/30 text-xs">
                                 Edit Tracking
                               </button>
-                              <button onClick={() => handleQuickMarkDelivered(o.id)} className="flex-1 py-1.5 bg-emerald-500 text-slate-950 font-bold rounded text-xs">
-                                Mark Delivered
+                              <button
+                                onClick={() => handleQuickMarkDelivered(o.id)}
+                                disabled={markingDeliveredOrderId === o.id}
+                                className="flex-1 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold rounded text-xs flex items-center justify-center gap-1 disabled:opacity-50 disabled:cursor-not-allowed"
+                              >
+                                {markingDeliveredOrderId === o.id ? (
+                                  <>
+                                    <RefreshCw size={11} className="animate-spin" /> Saving...
+                                  </>
+                                ) : (
+                                  'Mark Delivered'
+                                )}
                               </button>
                               <button onClick={() => handlePrintPostalSlip(o)} className="px-2.5 py-1.5 bg-slate-950 text-slate-300 rounded border border-slate-800 text-xs">
                                 <Printer size={12} />
@@ -4267,10 +4368,20 @@ export const AdminPanel: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="flex items-center gap-1.5 px-6 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-full font-bold transition-colors cursor-pointer shadow-md"
+                  disabled={isSubmittingProduct}
+                  className="flex items-center gap-1.5 px-6 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-full font-bold transition-colors cursor-pointer shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <Save size={14} />
-                  <span>{editingProduct ? 'Save Product Changes' : 'Publish Product to Catalog'}</span>
+                  {isSubmittingProduct ? (
+                    <>
+                      <RefreshCw size={14} className="animate-spin" />
+                      <span>Saving Product...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save size={14} />
+                      <span>{editingProduct ? 'Save Product Changes' : 'Publish Product to Catalog'}</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>
@@ -4359,10 +4470,20 @@ export const AdminPanel: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="flex items-center gap-1.5 px-6 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-full font-bold transition-colors cursor-pointer shadow-sm animate-pulse-subtle"
+                  disabled={isSubmittingCategory}
+                  className="flex items-center gap-1.5 px-6 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-full font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <Save size={14} />
-                  <span>{editingCategory ? 'Save Updates' : 'Add Category'}</span>
+                  {isSubmittingCategory ? (
+                    <>
+                      <RefreshCw size={14} className="animate-spin" />
+                      <span>Saving...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save size={14} />
+                      <span>{editingCategory ? 'Save Updates' : 'Add Category'}</span>
+                    </>
+                  )}
                 </button>
               </div>
             </form>
@@ -4440,9 +4561,17 @@ export const AdminPanel: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-full font-bold transition-colors cursor-pointer shadow-sm"
+                  disabled={isSubmittingWallet}
+                  className="px-6 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-full font-bold transition-colors cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
                 >
-                  Submit Adjustment
+                  {isSubmittingWallet ? (
+                    <>
+                      <RefreshCw size={13} className="animate-spin" />
+                      <span>Saving Adjustment...</span>
+                    </>
+                  ) : (
+                    <span>Submit Adjustment</span>
+                  )}
                 </button>
               </div>
             </form>
@@ -5479,10 +5608,20 @@ export const AdminPanel: React.FC = () => {
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 sm:flex-none px-6 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-lg transition-colors cursor-pointer shadow-md text-xs inline-flex items-center justify-center gap-1.5"
+                    disabled={isSubmittingDispatch}
+                    className="flex-1 sm:flex-none px-6 py-2.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-lg transition-colors cursor-pointer shadow-md text-xs inline-flex items-center justify-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    <Send size={13} />
-                    <span>Save & Update Postal Tracking</span>
+                    {isSubmittingDispatch ? (
+                      <>
+                        <RefreshCw size={13} className="animate-spin" />
+                        <span>Saving...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send size={13} />
+                        <span>Save & Update Postal Tracking</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </div>

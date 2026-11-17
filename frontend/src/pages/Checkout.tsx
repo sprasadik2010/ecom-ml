@@ -120,6 +120,7 @@ export const Checkout: React.FC = () => {
 
   // STEP 1: Pre-create order on backend BEFORE opening UPI app
   const handleCreateOrderAndPay = async (launchUpiApp: boolean) => {
+    if (loading) return;
     if (items.length === 0) {
       setError('Your shopping cart is empty.');
       return;
@@ -205,6 +206,7 @@ export const Checkout: React.FC = () => {
   // STEP 2: One-tap confirmation when customer returns from UPI app (no typing required!)
   const handleConfirmPayment = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (loading) return;
     if (!activeOrder) return;
 
     setLoading(true);
@@ -262,6 +264,7 @@ export const Checkout: React.FC = () => {
 
   // Cancel order in case customer made an error or wants to modify
   const handleCancelActiveOrder = async () => {
+    if (loading) return;
     if (!activeOrder) return;
     if (!window.confirm('Cancel this pending order? This will release reserved products back to the store.')) return;
 

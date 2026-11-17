@@ -283,7 +283,7 @@ export const Dashboard: React.FC = () => {
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isEntireFormLocked) return;
+    if (formSaving || isEntireFormLocked) return;
     setFormError('');
     setFormSuccess('');
 

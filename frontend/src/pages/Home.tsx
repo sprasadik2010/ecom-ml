@@ -12,7 +12,8 @@ import {
   Sparkles,
   Award,
   CheckCircle2,
-  ChevronRight
+  ChevronRight,
+  ShoppingBag
 } from 'lucide-react';
 
 // Exact extracted assets from attached design
@@ -28,6 +29,7 @@ import catMore from '../assets/cat_more.jpg';
 
 export const Home: React.FC = () => {
   const [featuredProducts, setFeaturedProducts] = useState<Product[]>([]);
+  const [totalProductCount, setTotalProductCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -36,6 +38,7 @@ export const Home: React.FC = () => {
         const response = await fetch(`${API_BASE_URL}/products`);
         if (response.ok) {
           const data = await response.json();
+          setTotalProductCount(Array.isArray(data) ? data.length : 0);
           setFeaturedProducts(data.slice(0, 8)); // Top 8 featured
         }
       } catch (err) {
@@ -283,6 +286,38 @@ export const Home: React.FC = () => {
               {featuredProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
+            </div>
+          )}
+
+          {/* Bottom View All / Explore Catalog Action */}
+          {!loading && featuredProducts.length > 0 && (
+            <div className="flex flex-col items-center justify-center pt-2 sm:pt-4 space-y-3">
+              {totalProductCount > featuredProducts.length ? (
+                <div className="inline-flex items-center gap-2 px-3.5 py-1 bg-white rounded-full border border-[#ECD9D2] text-[11px] sm:text-xs font-medium text-[#7A6369] shadow-xs">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#A8435D]" />
+                  <span>
+                    Showing <strong className="text-[#331B21]">{featuredProducts.length}</strong> of{' '}
+                    <strong className="text-[#331B21]">{totalProductCount}</strong> products in catalog
+                  </span>
+                </div>
+              ) : (
+                <div className="text-xs font-medium text-[#7A6369]">
+                  Explore all categories, deals, and volume rewards in our shop
+                </div>
+              )}
+
+              <Link
+                to="/shop"
+                className="w-full sm:w-auto px-8 py-3.5 bg-gradient-to-r from-[#A8435D] to-[#8C2E42] hover:from-[#94364D] hover:to-[#782436] text-white rounded-full font-bold text-xs sm:text-sm tracking-wide transition-all shadow-md shadow-[#A8435D]/25 hover:shadow-lg flex items-center justify-center gap-2.5 active:scale-95 group cursor-pointer"
+              >
+                <ShoppingBag size={16} className="text-pink-200 transition-transform group-hover:-rotate-12" />
+                <span>
+                  {totalProductCount > featuredProducts.length
+                    ? `View All Products (${totalProductCount} Items)`
+                    : 'View All Products'}
+                </span>
+                <ArrowRight size={16} className="transition-transform group-hover:translate-x-1" />
+              </Link>
             </div>
           )}
         </section>
