@@ -16,6 +16,10 @@ __pycache__/
 *.sqlite
 backend/mlm.db
 backend/test_mlm.db
+ClientRequest/
+backend + frontend BACKUP.zip
+Whatsapp Image 2026-10-13 at 12.06.23 PM.jpeg
+neon-backup/
 mlm.db
 
 # Build outputs
