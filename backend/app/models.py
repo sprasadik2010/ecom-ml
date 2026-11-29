@@ -34,6 +34,18 @@ class User(Base):
     total_matched_sw = Column(Float, default=0.0)
     wallet_balance = Column(Float, default=0.0)
     
+    # Plan A & Plan B Package Subscription details
+    package_plan = Column(String, nullable=True) # 'plan_a', 'plan_b'
+    package_tier = Column(Float, default=0.0)    # e.g. 3000.0
+    package_status = Column(String, default="none") # 'none', 'active', 'capped'
+    purchase_wallet_balance = Column(Float, default=0.0) # Shopping wallet (credits from joining, 50% discount on shop)
+    package_earnings_total = Column(Float, default=0.0)  # Total earnings tracked toward 2X (₹6,000) or ₹10,000 cap
+    package_left_count = Column(Integer, default=0)      # Package downlines on left leg
+    package_right_count = Column(Integer, default=0)     # Package downlines on right leg
+    package_first_pair_done = Column(Boolean, default=False) # 2:1 or 1:2 first pair requirement
+    package_matched_pairs = Column(Integer, default=0)   # Total pairs matched
+    package_joined_at = Column(DateTime, nullable=True)
+    
     # Rank / Level Progression
     current_level = Column(Integer, default=0) # 0: Member, 1: Level 1, 2: Level 2, etc.
     level_name = Column(String, default="Member")
@@ -62,6 +74,8 @@ class User(Base):
     orders = relationship("Order", back_populates="user")
     commissions = relationship("Commission", back_populates="user")
     rank_rewards = relationship("UserRankReward", back_populates="user", cascade="all, delete-orphan")
+    package_orders = relationship("PackageOrder", back_populates="user", cascade="all, delete-orphan")
+    monthly_cashbacks = relationship("MonthlyCashback", back_populates="user", cascade="all, delete-orphan")
 
     @property
     def sponsor_username(self):
@@ -210,6 +224,8 @@ class Order(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     total_amount = Column(Float, nullable=False)
     total_sw = Column(Integer, nullable=False)
+    wallet_discount = Column(Float, default=0.0) # Up to 50% discount redeemed from purchase_wallet_balance
+    net_payable_amount = Column(Float, nullable=True) # Cash/UPI amount payable after wallet discount
     status = Column(String, default="pending") # 'pending', 'completed', 'cancelled'
     
     # Payment & UPI Details
@@ -322,4 +338,71 @@ class ImageUpload(Base):
     error_message = Column(Text, nullable=True)
     created_at = Column(DateTime, default=datetime.datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+
+class PackageOrder(Base):
+    __tablename__ = "package_orders"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    plan_type = Column(String, nullable=False) # 'plan_a' or 'plan_b'
+    tier_amount = Column(Float, default=3000.0, nullable=False)
+    status = Column(String, default="pending", nullable=False) # 'pending', 'approved', 'rejected'
+    
+    # UPI / Payment Details
+    payment_method = Column(String, default="upi_qr")
+    upi_trans_id = Column(String, nullable=True)
+    upi_payer_vpa = Column(String, nullable=True)
+    payment_proof_url = Column(String, nullable=True)
+    
+    # Wallet credit
+    purchase_wallet_credited = Column(Float, default=0.0)
+
+    # Shipping Details (Plan A instant delivery or Plan B monthly dispatch)
+    shipping_name = Column(String, nullable=True)
+    shipping_address = Column(Text, nullable=True)
+    shipping_city = Column(String, nullable=True)
+    shipping_state = Column(String, nullable=True)
+    shipping_zip = Column(String, nullable=True)
+    shipping_phone = Column(String, nullable=True)
+
+    admin_notes = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    approved_at = Column(DateTime, nullable=True)
+
+    user = relationship("User", back_populates="package_orders")
+    cashbacks = relationship("MonthlyCashback", back_populates="package_order")
+
+    @property
+    def user_username(self):
+        return self.user.username if self.user else None
+
+    @property
+    def user_full_name(self):
+        return self.user.full_name if self.user else None
+
+
+class MonthlyCashback(Base):
+    __tablename__ = "monthly_cashbacks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    package_order_id = Column(Integer, ForeignKey("package_orders.id"), nullable=True)
+    plan_type = Column(String, nullable=False) # 'plan_a' or 'plan_b'
+    monthly_amount = Column(Float, default=200.0, nullable=False) # 200.0 or 400.0
+    total_months = Column(Integer, default=15, nullable=False)
+    months_paid = Column(Integer, default=0, nullable=False)
+    status = Column(String, default="active", nullable=False) # 'active', 'completed', 'paused'
+    direct_referrals_count = Column(Integer, default=0) # 3, 4, 5+
+    last_payout_at = Column(DateTime, nullable=True)
+    next_payout_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+
+    user = relationship("User", back_populates="monthly_cashbacks")
+    package_order = relationship("PackageOrder", back_populates="cashbacks")
+
+    @property
+    def user_username(self):
+        return self.user.username if self.user else None
+
 

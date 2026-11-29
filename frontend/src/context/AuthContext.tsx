@@ -46,6 +46,56 @@ export interface User {
   bank_branch?: string | null;
   upi_id?: string | null;
   pan_number?: string | null;
+  package_plan?: string | null;
+  package_tier?: number;
+  package_status?: string;
+  purchase_wallet_balance?: number;
+  package_earnings_total?: number;
+  package_left_count?: number;
+  package_right_count?: number;
+  package_first_pair_done?: boolean;
+  package_matched_pairs?: number;
+  package_joined_at?: string | null;
+}
+
+export interface PackageOrder {
+  id: number;
+  user_id: number;
+  user_username?: string;
+  user_full_name?: string;
+  plan_type: 'plan_a' | 'plan_b';
+  tier_amount: number;
+  status: 'pending' | 'approved' | 'rejected';
+  payment_method?: string;
+  upi_trans_id?: string;
+  upi_payer_vpa?: string;
+  payment_proof_url?: string;
+  purchase_wallet_credited: number;
+  shipping_name?: string;
+  shipping_address?: string;
+  shipping_city?: string;
+  shipping_state?: string;
+  shipping_zip?: string;
+  shipping_phone?: string;
+  admin_notes?: string;
+  created_at: string;
+  approved_at?: string | null;
+}
+
+export interface MonthlyCashback {
+  id: number;
+  user_id: number;
+  user_username?: string;
+  package_order_id?: number | null;
+  plan_type: 'plan_a' | 'plan_b';
+  monthly_amount: number;
+  total_months: number;
+  months_paid: number;
+  status: 'active' | 'completed' | 'paused';
+  direct_referrals_count: number;
+  last_payout_at?: string | null;
+  next_payout_at?: string | null;
+  created_at: string;
 }
 
 export interface UserProfileUpdateData {

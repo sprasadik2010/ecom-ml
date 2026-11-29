@@ -56,6 +56,7 @@ import {
   UserCog,
   User as UserIcon,
   Image as ImageIcon,
+  Gift,
   LogOut
 } from 'lucide-react';
 import { API_BASE_URL } from '../context/AuthContext';
@@ -248,7 +249,47 @@ interface ImageUploadItem {
   updated_at: string;
 }
 
-type TabType = 'dashboard' | 'products' | 'categories' | 'users' | 'orders' | 'commissions' | 'rewards' | 'media';
+interface PackageOrderItem {
+  id: number;
+  user_id: number;
+  user_username?: string;
+  user_full_name?: string;
+  plan_type: string;
+  tier_amount: number;
+  status: 'pending' | 'approved' | 'rejected';
+  payment_method?: string;
+  upi_trans_id?: string;
+  upi_payer_vpa?: string;
+  payment_proof_url?: string;
+  purchase_wallet_credited: number;
+  shipping_name?: string;
+  shipping_address?: string;
+  shipping_city?: string;
+  shipping_state?: string;
+  shipping_zip?: string;
+  shipping_phone?: string;
+  admin_notes?: string;
+  created_at: string;
+  approved_at?: string | null;
+}
+
+interface MonthlyCashbackItem {
+  id: number;
+  user_id: number;
+  user_username?: string;
+  package_order_id?: number | null;
+  plan_type: string;
+  monthly_amount: number;
+  total_months: number;
+  months_paid: number;
+  status: string;
+  direct_referrals_count: number;
+  last_payout_at?: string | null;
+  next_payout_at?: string | null;
+  created_at: string;
+}
+
+type TabType = 'dashboard' | 'products' | 'categories' | 'users' | 'orders' | 'packages' | 'commissions' | 'rewards' | 'media';
 
 export const AdminPanel: React.FC = () => {
   const { token, logout } = useAuth();
@@ -272,6 +313,16 @@ export const AdminPanel: React.FC = () => {
   const [commissions, setCommissions] = useState<CommissionListItem[]>([]);
   const [rewards, setRewards] = useState<RankRewardItem[]>([]);
   const [processingRewards, setProcessingRewards] = useState(false);
+
+  // Plan A & Plan B Packages State
+  const [packageOrders, setPackageOrders] = useState<PackageOrderItem[]>([]);
+  const [monthlyCashbacks, setMonthlyCashbacks] = useState<MonthlyCashbackItem[]>([]);
+  const [packageFilter, setPackageFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [packagePlanFilter, setPackagePlanFilter] = useState<'all' | 'plan_a' | 'plan_b'>('all');
+  const [packageSearch, setPackageSearch] = useState('');
+  const [approvingPackageId, setApprovingPackageId] = useState<number | null>(null);
+  const [rejectingPackageId, setRejectingPackageId] = useState<number | null>(null);
+  const [packageProofModalUrl, setPackageProofModalUrl] = useState<string | null>(null);
 
   // ImgBB Cloud Storage State
   const [imgbbSettings, setImgbbSettings] = useState<ImgBBSettings | null>(null);
@@ -936,6 +987,83 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
+  const fetchPackageOrders = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin/packages`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('Failed to fetch package subscriptions.');
+      const data = await res.json();
+      setPackageOrders(data);
+    } catch (err: any) {
+      triggerError(err.message || 'Error fetching package subscriptions.');
+    }
+  };
+
+  const fetchMonthlyCashbacks = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin/cashbacks`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('Failed to fetch monthly cashbacks.');
+      const data = await res.json();
+      setMonthlyCashbacks(data);
+    } catch (err: any) {
+      triggerError(err.message || 'Error fetching monthly cashbacks.');
+    }
+  };
+
+  const handleApprovePackage = async (orderId: number) => {
+    if (approvingPackageId) return;
+    setApprovingPackageId(orderId);
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin/packages/${orderId}/approve`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({})
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.detail || 'Failed to approve package subscription.');
+      }
+      const data = await res.json();
+      triggerSuccess(`Package Order #${orderId} (${data.plan_type.toUpperCase().replace('_', ' ')}) approved! Purchase wallet credited ₹${data.purchase_wallet_credited.toLocaleString('en-IN')}.`);
+      await Promise.all([fetchPackageOrders(), fetchMonthlyCashbacks(), fetchUsers(), fetchCommissions(), fetchStats()]);
+    } catch (err: any) {
+      triggerError(err.message || 'Package approval failed.');
+    } finally {
+      setApprovingPackageId(null);
+    }
+  };
+
+  const handleRejectPackage = async (orderId: number) => {
+    if (rejectingPackageId) return;
+    setRejectingPackageId(orderId);
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin/packages/${orderId}/reject`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({})
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.detail || 'Failed to reject package.');
+      }
+      triggerSuccess(`Package Order #${orderId} rejected.`);
+      await fetchPackageOrders();
+    } catch (err: any) {
+      triggerError(err.message || 'Package rejection failed.');
+    } finally {
+      setRejectingPackageId(null);
+    }
+  };
+
   const handleProcessMonthlyRewards = async () => {
     if (processingRewards) return;
     setProcessingRewards(true);
@@ -946,8 +1074,8 @@ export const AdminPanel: React.FC = () => {
       });
       if (!res.ok) throw new Error('Processing monthly rewards failed.');
       const data = await res.json();
-      triggerSuccess(data.message || 'Monthly royalties processed successfully.');
-      await Promise.all([fetchRewards(), fetchUsers(), fetchCommissions(), fetchStats()]);
+      triggerSuccess(data.message || 'Monthly royalties and cashbacks processed successfully.');
+      await Promise.all([fetchRewards(), fetchMonthlyCashbacks(), fetchPackageOrders(), fetchUsers(), fetchCommissions(), fetchStats()]);
     } catch (err: any) {
       triggerError(err.message || 'Processing monthly rewards failed.');
     } finally {
@@ -958,6 +1086,9 @@ export const AdminPanel: React.FC = () => {
   // Load active tab data
   const loadTabData = async (tab: TabType) => {
     setLoading(true);
+    // Always keep package pending count up to date
+    fetchPackageOrders();
+
     if (tab === 'dashboard') {
       await fetchStats();
     } else if (tab === 'products') {
@@ -968,10 +1099,12 @@ export const AdminPanel: React.FC = () => {
       await fetchUsers();
     } else if (tab === 'orders') {
       await Promise.all([fetchOrders(), fetchUsers()]);
+    } else if (tab === 'packages') {
+      await Promise.all([fetchPackageOrders(), fetchMonthlyCashbacks(), fetchUsers()]);
     } else if (tab === 'commissions') {
       await Promise.all([fetchCommissions(), fetchUsers()]);
     } else if (tab === 'rewards') {
-      await Promise.all([fetchRewards(), fetchUsers()]);
+      await Promise.all([fetchRewards(), fetchUsers(), fetchMonthlyCashbacks()]);
     } else if (tab === 'media') {
       await Promise.all([fetchImgbbSettings(), fetchImgbbImages()]);
     }
@@ -1593,6 +1726,24 @@ export const AdminPanel: React.FC = () => {
 
     return true;
   });
+
+  const filteredPackageOrders = packageOrders.filter((o) => {
+    const username = o.user_username || getUserById(o.user_id)?.username || '';
+    const fullName = o.user_full_name || getUserById(o.user_id)?.full_name || '';
+    const utr = o.upi_trans_id || '';
+    const phone = o.shipping_phone || '';
+    const matchesSearch =
+      o.id.toString().includes(packageSearch) ||
+      username.toLowerCase().includes(packageSearch.toLowerCase()) ||
+      fullName.toLowerCase().includes(packageSearch.toLowerCase()) ||
+      utr.toLowerCase().includes(packageSearch.toLowerCase()) ||
+      phone.includes(packageSearch);
+
+    if (!matchesSearch) return false;
+    if (packageFilter !== 'all' && o.status !== packageFilter) return false;
+    if (packagePlanFilter !== 'all' && o.plan_type !== packagePlanFilter) return false;
+    return true;
+  });
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-8">
       {/* Upper Status Notifications */}
@@ -1660,6 +1811,7 @@ export const AdminPanel: React.FC = () => {
             { id: 'categories', label: 'Categories', count: categories.length },
             { id: 'users', label: 'Members', count: users.length },
             { id: 'orders', label: 'Order Processing', count: orders.length },
+            { id: 'packages', label: 'Package Approvals', count: packageOrders.filter(p => p.status === 'pending').length },
             { id: 'commissions', label: 'Payout Auditing', count: commissions.length },
             { id: 'rewards', label: 'Rank Royalties', count: rewards.length },
             { id: 'media', label: 'Cloud Storage (ImgBB)', count: imgbbSettings?.pending_images ?? null }
@@ -3846,6 +3998,392 @@ export const AdminPanel: React.FC = () => {
               </div>
             </div>
           )}
+
+          {/* PACKAGES MANAGEMENT TAB */}
+          {activeTab === 'packages' && (
+            <div className="space-y-6 animate-fade-in">
+              {/* Header Box with Quick Action */}
+              <div className="bg-slate-900 border border-slate-850 rounded-2xl p-6 shadow-md">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="p-3 bg-amber-500/10 text-amber-500 rounded-xl border border-amber-500/20">
+                      <Layers size={22} />
+                    </div>
+                    <div>
+                      <h2 className="text-lg font-black text-slate-100 flex items-center gap-2">
+                        <span>Package Subscription Approvals & Cashbacks</span>
+                        <span className="text-[10px] bg-rose-500/10 text-rose-400 px-2 py-0.5 rounded font-mono border border-rose-500/20">
+                          ₹3,000 Tier
+                        </span>
+                      </h2>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Verify UPI payments for Plan A & Plan B, approve memberships, credit purchase wallets, and monitor 15-month referral cashbacks.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <button
+                      onClick={handleProcessMonthlyRewards}
+                      disabled={processingRewards}
+                      className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 disabled:opacity-50 text-slate-950 font-black rounded-xl text-xs transition-all shadow-md cursor-pointer"
+                    >
+                      <RefreshCw size={14} className={processingRewards ? 'animate-spin' : ''} />
+                      <span>{processingRewards ? 'Processing Payouts...' : 'Disburse Monthly Cashbacks & Royalties'}</span>
+                    </button>
+
+                    <button
+                      onClick={() => {
+                        fetchPackageOrders();
+                        fetchMonthlyCashbacks();
+                      }}
+                      className="flex items-center gap-1.5 px-3.5 py-2 bg-slate-950 hover:bg-slate-850 border border-slate-800 text-slate-300 hover:text-slate-100 rounded-xl text-xs font-bold transition-colors cursor-pointer"
+                    >
+                      <RefreshCw size={13} />
+                      <span>Refresh</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Metrics Row */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-6 border-t border-slate-850">
+                  <div className="bg-slate-950/60 border border-slate-850 rounded-xl p-3.5">
+                    <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block">Total Subscriptions</span>
+                    <span className="text-lg font-black font-mono text-slate-100 mt-0.5 block">{packageOrders.length}</span>
+                  </div>
+                  <div className="bg-slate-950/60 border border-slate-850 rounded-xl p-3.5">
+                    <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider block">Pending Approval</span>
+                    <span className="text-lg font-black font-mono text-amber-400 mt-0.5 block">
+                      {packageOrders.filter(p => p.status === 'pending').length}
+                    </span>
+                  </div>
+                  <div className="bg-slate-950/60 border border-slate-850 rounded-xl p-3.5">
+                    <span className="text-[10px] text-emerald-400 font-bold uppercase tracking-wider block">Approved Packages</span>
+                    <span className="text-lg font-black font-mono text-emerald-400 mt-0.5 block">
+                      {packageOrders.filter(p => p.status === 'approved').length}
+                    </span>
+                  </div>
+                  <div className="bg-slate-950/60 border border-slate-850 rounded-xl p-3.5">
+                    <span className="text-[10px] text-rose-400 font-bold uppercase tracking-wider block">Active 15-Mo Cashbacks</span>
+                    <span className="text-lg font-black font-mono text-rose-400 mt-0.5 block">
+                      {monthlyCashbacks.filter(c => c.status === 'active').length}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Subscriptions List Card */}
+              <div className="bg-slate-900 border border-slate-850 rounded-2xl p-6 shadow-md space-y-4">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-850 pb-4">
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-extrabold text-sm text-slate-100">Package Subscription Orders</h3>
+                    <span className="text-xs text-slate-400 font-mono">({filteredPackageOrders.length})</span>
+                  </div>
+
+                  {/* Filter & Search Controls */}
+                  <div className="flex items-center gap-2.5 flex-wrap w-full sm:w-auto">
+                    {/* Search */}
+                    <div className="relative flex-1 sm:w-48">
+                      <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                      <input
+                        type="text"
+                        placeholder="Search member, UTR..."
+                        value={packageSearch}
+                        onChange={(e) => setPackageSearch(e.target.value)}
+                        className="w-full bg-slate-950 border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+
+                    {/* Status Filter */}
+                    <select
+                      value={packageFilter}
+                      onChange={(e) => setPackageFilter(e.target.value as any)}
+                      className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer"
+                    >
+                      <option value="all">All Statuses</option>
+                      <option value="pending">Pending Only</option>
+                      <option value="approved">Approved</option>
+                      <option value="rejected">Rejected</option>
+                    </select>
+
+                    {/* Plan Filter */}
+                    <select
+                      value={packagePlanFilter}
+                      onChange={(e) => setPackagePlanFilter(e.target.value as any)}
+                      className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer"
+                    >
+                      <option value="all">All Plans</option>
+                      <option value="plan_a">Plan A (Instant)</option>
+                      <option value="plan_b">Plan B (Advance)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {filteredPackageOrders.length === 0 ? (
+                  <div className="p-12 text-center text-slate-500 text-xs">
+                    No package subscription orders found matching the selected filters.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-800 text-[10px] text-slate-400 uppercase tracking-wider">
+                          <th className="py-3 px-3">Order ID / Date</th>
+                          <th className="py-3 px-3">Member Details</th>
+                          <th className="py-3 px-3">Plan / Tier</th>
+                          <th className="py-3 px-3">Payment Proof / UTR</th>
+                          <th className="py-3 px-3">Shipping Info</th>
+                          <th className="py-3 px-3">Status</th>
+                          <th className="py-3 px-3 text-right">Admin Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-850">
+                        {filteredPackageOrders.map((order) => (
+                          <tr key={order.id} className="hover:bg-slate-950/40 transition-colors">
+                            {/* Order ID & Date */}
+                            <td className="py-3.5 px-3">
+                              <span className="font-mono font-bold text-amber-400 block">#{order.id}</span>
+                              <span className="text-[10px] text-slate-500 font-mono block">
+                                {new Date(order.created_at).toLocaleDateString()}
+                              </span>
+                            </td>
+
+                            {/* Member Details */}
+                            <td className="py-3.5 px-3">
+                              <span className="font-bold text-slate-200 block">@{order.user_username || `user_${order.user_id}`}</span>
+                              <span className="text-slate-400 text-[11px] block">{order.user_full_name || '—'}</span>
+                              {order.shipping_phone && (
+                                <span className="text-emerald-400 text-[10px] font-mono block">📞 {order.shipping_phone}</span>
+                              )}
+                            </td>
+
+                            {/* Plan & Tier */}
+                            <td className="py-3.5 px-3">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold block w-fit mb-1 ${
+                                order.plan_type === 'plan_b' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                              }`}>
+                                {order.plan_type.toUpperCase().replace('_', ' ')}
+                              </span>
+                              <span className="font-mono font-black text-slate-100 text-sm">₹{order.tier_amount.toLocaleString('en-IN')}</span>
+                              <span className="text-[10px] text-slate-400 block">
+                                Wallet Credit: ₹{order.plan_type === 'plan_a' ? '1,500' : '3,000'}
+                              </span>
+                            </td>
+
+                            {/* Payment Proof / UTR */}
+                            <td className="py-3.5 px-3">
+                              {order.upi_trans_id ? (
+                                <div className="flex items-center gap-1 font-mono text-[11px] text-slate-300">
+                                  <span className="select-all font-bold text-amber-300">{order.upi_trans_id}</span>
+                                  <button
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(order.upi_trans_id || '');
+                                      triggerSuccess('Copied UTR to clipboard!');
+                                    }}
+                                    className="p-1 hover:bg-slate-800 text-slate-400 rounded cursor-pointer"
+                                    title="Copy UTR"
+                                  >
+                                    <Copy size={11} />
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-slate-500 italic text-[11px]">No UTR entered</span>
+                              )}
+
+                              {order.payment_proof_url && (
+                                <button
+                                  onClick={() => setPackageProofModalUrl(order.payment_proof_url || null)}
+                                  className="mt-1 text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1 cursor-pointer underline"
+                                >
+                                  <Eye size={12} />
+                                  <span>View Screenshot</span>
+                                </button>
+                              )}
+                            </td>
+
+                            {/* Shipping Info */}
+                            <td className="py-3.5 px-3 text-slate-300 text-[11px] max-w-[200px]">
+                              <p className="truncate font-semibold text-slate-200">{order.shipping_name || '—'}</p>
+                              <p className="truncate text-slate-400 text-[10px]">{order.shipping_address || '—'}</p>
+                              <p className="text-[10px] text-slate-500">{order.shipping_city} {order.shipping_state} {order.shipping_zip ? `(${order.shipping_zip})` : ''}</p>
+                            </td>
+
+                            {/* Status */}
+                            <td className="py-3.5 px-3">
+                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 ${
+                                order.status === 'approved'
+                                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                                  : order.status === 'rejected'
+                                  ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                                  : 'bg-amber-500/10 text-amber-400 border border-amber-500/20 animate-pulse'
+                              }`}>
+                                {order.status === 'approved' && <CheckCircle2 size={11} />}
+                                {order.status}
+                              </span>
+                            </td>
+
+                            {/* Actions */}
+                            <td className="py-3.5 px-3 text-right">
+                              {order.status === 'pending' ? (
+                                <div className="flex items-center justify-end gap-2">
+                                  <button
+                                    onClick={() => handleApprovePackage(order.id)}
+                                    disabled={approvingPackageId === order.id || rejectingPackageId === order.id}
+                                    className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-slate-950 font-bold rounded-lg text-xs transition-all shadow cursor-pointer flex items-center gap-1"
+                                  >
+                                    {approvingPackageId === order.id ? (
+                                      <RefreshCw size={12} className="animate-spin" />
+                                    ) : (
+                                      <Check size={13} />
+                                    )}
+                                    <span>Approve</span>
+                                  </button>
+
+                                  <button
+                                    onClick={() => handleRejectPackage(order.id)}
+                                    disabled={approvingPackageId === order.id || rejectingPackageId === order.id}
+                                    className="px-2.5 py-1.5 bg-rose-950 hover:bg-rose-900 text-rose-300 border border-rose-800 disabled:opacity-50 font-bold rounded-lg text-xs transition-all cursor-pointer"
+                                  >
+                                    <X size={13} />
+                                  </button>
+                                </div>
+                              ) : order.status === 'approved' ? (
+                                <span className="text-[11px] text-emerald-400 font-bold">
+                                  Credited ₹{order.purchase_wallet_credited.toLocaleString('en-IN')}
+                                </span>
+                              ) : (
+                                <span className="text-[11px] text-rose-400">Rejected</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {/* 15-Month Direct Referral Cashbacks Ledger */}
+              <div className="bg-slate-900 border border-slate-850 rounded-2xl p-6 shadow-md space-y-4">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border-b border-slate-850 pb-4">
+                  <div>
+                    <h3 className="font-extrabold text-sm text-slate-100 flex items-center gap-2">
+                      <Gift size={16} className="text-rose-400" />
+                      <span>15-Month Direct Referral Cashbacks Schedule</span>
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Automatically calculated schedules: 4 referrals in Plan A = ₹200/mo, 5 = ₹400/mo. 3 referrals in Plan B = ₹200/mo, 4 = ₹400/mo.
+                    </p>
+                  </div>
+                  <span className="text-xs font-mono text-slate-400 bg-slate-950 px-2.5 py-1 rounded border border-slate-800">
+                    {monthlyCashbacks.length} Total Schedules
+                  </span>
+                </div>
+
+                {monthlyCashbacks.length === 0 ? (
+                  <div className="p-8 text-center text-slate-500 text-xs">
+                    No active 15-month referral cashback schedules currently registered.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="border-b border-slate-800 text-[10px] text-slate-400 uppercase tracking-wider">
+                          <th className="py-2.5 px-3">Schedule ID</th>
+                          <th className="py-2.5 px-3">Member</th>
+                          <th className="py-2.5 px-3">Plan</th>
+                          <th className="py-2.5 px-3">Direct Referrals</th>
+                          <th className="py-2.5 px-3">Monthly Amount</th>
+                          <th className="py-2.5 px-3">Months Disbursed</th>
+                          <th className="py-2.5 px-3">Next Scheduled Payout</th>
+                          <th className="py-2.5 px-3 text-right">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-850">
+                        {monthlyCashbacks.map((cb) => (
+                          <tr key={cb.id} className="hover:bg-slate-950/40 transition-colors">
+                            <td className="py-3 px-3 font-mono font-bold text-amber-400">#{cb.id}</td>
+                            <td className="py-3 px-3 font-bold text-slate-200">@{cb.user_username || `user_${cb.user_id}`}</td>
+                            <td className="py-3 px-3">
+                              <span className="uppercase text-[10px] font-bold text-slate-300">
+                                {cb.plan_type.toUpperCase().replace('_', ' ')}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 font-bold text-amber-300">{cb.direct_referrals_count} Directs</td>
+                            <td className="py-3 px-3 font-mono font-black text-emerald-400">₹{cb.monthly_amount.toFixed(2)}/mo</td>
+                            <td className="py-3 px-3 font-mono text-slate-300">
+                              {cb.months_paid} / {cb.total_months} months
+                              <span className="text-[10px] text-slate-500 block">
+                                Total: ₹{(cb.months_paid * cb.monthly_amount).toFixed(0)} of ₹{(cb.total_months * cb.monthly_amount).toFixed(0)}
+                              </span>
+                            </td>
+                            <td className="py-3 px-3 text-slate-300 font-mono text-[11px]">
+                              {cb.next_payout_at ? new Date(cb.next_payout_at).toLocaleDateString() : '—'}
+                            </td>
+                            <td className="py-3 px-3 text-right">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                cb.status === 'completed'
+                                  ? 'bg-slate-800 text-slate-400'
+                                  : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                              }`}>
+                                {cb.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* PACKAGE PROOF SCREENSHOT PREVIEW MODAL */}
+      {packageProofModalUrl && (
+        <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-slate-900 border border-slate-850 rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl relative">
+            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+              <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                <QrCode size={16} className="text-amber-400" />
+                <span>UPI Payment Proof Screenshot</span>
+              </h3>
+              <button
+                onClick={() => setPackageProofModalUrl(null)}
+                className="text-slate-400 hover:text-slate-100 p-1 rounded hover:bg-slate-800 cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="bg-slate-950 p-2 rounded-xl border border-slate-800 flex items-center justify-center max-h-[70vh] overflow-hidden">
+              <img
+                src={packageProofModalUrl}
+                alt="Payment proof screenshot"
+                className="max-h-[65vh] w-auto object-contain rounded-lg"
+              />
+            </div>
+
+            <div className="flex justify-between items-center text-xs pt-1">
+              <a
+                href={packageProofModalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-amber-400 hover:underline flex items-center gap-1 font-bold"
+              >
+                <ExternalLink size={13} />
+                <span>Open full image in new tab</span>
+              </a>
+              <button
+                onClick={() => setPackageProofModalUrl(null)}
+                className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg font-bold cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

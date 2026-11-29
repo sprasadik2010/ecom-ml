@@ -1,7 +1,7 @@
 import datetime
 import logging
 from sqlalchemy.orm import Session
-from .models import User, Commission, UserRankReward
+from .models import User, Commission, UserRankReward, MonthlyCashback, PackageOrder
 from .config import settings
 
 logger = logging.getLogger(__name__)
@@ -468,10 +468,248 @@ def process_pending_monthly_rewards(db: Session) -> dict:
         processed_count += 1
         total_disbursed += reward.monthly_amount
         logger.info(f"Processed Month {reward.months_paid} royalty for {user.username}: ₹{reward.monthly_amount}")
+
+    # Process scheduled monthly direct referral cashbacks (Plan A & Plan B)
+    active_cashbacks = db.query(MonthlyCashback).filter(
+        MonthlyCashback.status == "active",
+        MonthlyCashback.next_payout_at <= now,
+        MonthlyCashback.months_paid < MonthlyCashback.total_months
+    ).all()
+
+    for cb in active_cashbacks:
+        user = db.query(User).filter(User.id == cb.user_id).first()
+        if not user:
+            continue
+
+        cb.months_paid += 1
+        cb.last_payout_at = now
+
+        user.wallet_balance = (user.wallet_balance or 0.0) + cb.monthly_amount
+        db.add(user)
+
+        comm = Commission(
+            user_id=user.id,
+            amount=cb.monthly_amount,
+            type="monthly_package_cashback",
+            description=f"Direct Referral Cashback ({cb.plan_type.upper().replace('_', ' ')}) - Month {cb.months_paid} of {cb.total_months} (₹{cb.monthly_amount:,.2f})"
+        )
+        db.add(comm)
+
+        if cb.months_paid >= cb.total_months:
+            cb.status = "completed"
+            cb.next_payout_at = None
+        else:
+            cb.next_payout_at = now + datetime.timedelta(days=30)
+
+        db.add(cb)
+        processed_count += 1
+        total_disbursed += cb.monthly_amount
+        logger.info(f"Processed Month {cb.months_paid} cashback for {user.username}: ₹{cb.monthly_amount}")
         
     db.commit()
     return {
         "processed_count": processed_count,
         "total_disbursed": total_disbursed
     }
+
+
+def check_and_update_direct_cashback(db: Session, sponsor: User):
+    """
+    Evaluates sponsor's active direct package referrals:
+    - Plan A: 4 referrals -> ₹200/month for 15 months; 5 referrals -> ₹400/month for 15 months.
+    - Plan B: 3 referrals -> ₹200/month for 15 months; 4 referrals -> ₹400/month for 15 months.
+    """
+    if not sponsor or sponsor.is_admin or sponsor.package_status not in ["active", "capped"]:
+        return
+
+    # Count active direct package referrals
+    direct_referrals = db.query(User).filter(
+        User.sponsor_id == sponsor.id,
+        User.package_status.in_(["active", "capped"]),
+        User.package_tier >= 3000.0
+    ).all()
+    count = len(direct_referrals)
+
+    target_amount = 0.0
+    if sponsor.package_plan == "plan_a":
+        if count >= 5:
+            target_amount = 400.0
+        elif count >= 4:
+            target_amount = 200.0
+    elif sponsor.package_plan == "plan_b":
+        if count >= 4:
+            target_amount = 400.0
+        elif count >= 3:
+            target_amount = 200.0
+
+    if target_amount <= 0.0:
+        return
+
+    # Look for existing active cashback schedule
+    cashback = db.query(MonthlyCashback).filter(
+        MonthlyCashback.user_id == sponsor.id,
+        MonthlyCashback.status == "active"
+    ).first()
+
+    now = datetime.datetime.utcnow()
+    if not cashback:
+        cashback = MonthlyCashback(
+            user_id=sponsor.id,
+            plan_type=sponsor.package_plan or "plan_a",
+            monthly_amount=target_amount,
+            total_months=15,
+            months_paid=0,
+            status="active",
+            direct_referrals_count=count,
+            created_at=now,
+            next_payout_at=now + datetime.timedelta(days=30)
+        )
+        db.add(cashback)
+        logger.info(f"Created 15-month cashback for sponsor {sponsor.username}: ₹{target_amount}/month ({count} referrals)")
+    else:
+        if target_amount > cashback.monthly_amount:
+            cashback.monthly_amount = target_amount
+            cashback.direct_referrals_count = count
+            db.add(cashback)
+            logger.info(f"Upgraded cashback for sponsor {sponsor.username} to ₹{target_amount}/month ({count} referrals)")
+
+
+def propagate_package_volume_and_match(db: Session, joining_user: User):
+    """
+    Propagates 1 package node count up the binary tree and performs binary matching:
+    - First pair: 2:1 or 1:2
+    - Subsequent pairs: 1:1
+    - Plan A: ₹300 per pair
+    - Plan B: ₹400 per pair
+    - Daily ceiling: ₹5,000 per day
+    - Re-topup (renewal) cap: ₹6,000 (Plan A) or ₹10,000 (Plan B)
+    - Sponsor matching bonus: 4% to direct sponsor, 1% across 3 indirect levels (7% total)
+    """
+    logger.info(f"Propagating package node for user {joining_user.username} (ID: {joining_user.id})")
+
+    child = joining_user
+    parent_id = joining_user.parent_id
+
+    while parent_id is not None:
+        parent = db.query(User).filter(User.id == parent_id).first()
+        if not parent:
+            break
+
+        # Increment left or right package count
+        if child.id == parent.left_child_id:
+            parent.package_left_count = (parent.package_left_count or 0) + 1
+        elif child.id == parent.right_child_id:
+            parent.package_right_count = (parent.package_right_count or 0) + 1
+
+        db.add(parent)
+        db.flush()
+
+        # Check binary matching eligibility
+        if parent.status == "active" and parent.package_status == "active" and parent.package_tier >= 3000.0:
+            left_count = parent.package_left_count or 0
+            right_count = parent.package_right_count or 0
+            pairs_to_match = 0
+
+            # 1. First pair matching (2:1 or 1:2)
+            if not parent.package_first_pair_done:
+                if left_count >= 2 and right_count >= 1:
+                    parent.package_left_count -= 2
+                    parent.package_right_count -= 1
+                    parent.package_first_pair_done = True
+                    pairs_to_match = 1
+                elif left_count >= 1 and right_count >= 2:
+                    parent.package_left_count -= 1
+                    parent.package_right_count -= 2
+                    parent.package_first_pair_done = True
+                    pairs_to_match = 1
+            else:
+                # 2. Subsequent 1:1 matching
+                pairs_to_match = min(parent.package_left_count, parent.package_right_count)
+                if pairs_to_match > 0:
+                    parent.package_left_count -= pairs_to_match
+                    parent.package_right_count -= pairs_to_match
+
+            if pairs_to_match > 0:
+                rate_per_pair = 400.0 if parent.package_plan == "plan_b" else 300.0
+                gross_commission = pairs_to_match * rate_per_pair
+
+                # Daily ceiling check (₹5,000 / day)
+                today_start = datetime.datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+                today_records = db.query(Commission).filter(
+                    Commission.user_id == parent.id,
+                    Commission.type == "package_binary_matching",
+                    Commission.created_at >= today_start
+                ).all()
+                today_earned = sum(c.amount for c in today_records)
+                daily_ceiling = 5000.0
+                allowed_today = max(0.0, daily_ceiling - today_earned)
+                gross_commission = min(gross_commission, allowed_today)
+
+                # Re-topup cap check (₹6,000 for Plan A, ₹10,000 for Plan B)
+                cap_limit = 10000.0 if parent.package_plan == "plan_b" else 6000.0
+                current_earnings = parent.package_earnings_total or 0.0
+                allowed_by_cap = max(0.0, cap_limit - current_earnings)
+                gross_commission = min(gross_commission, allowed_by_cap)
+
+                if gross_commission > 0:
+                    tds_amount = gross_commission * 0.02
+                    # 7% Sponsor matching royalty pool: 4% direct + 1% x 3 indirect
+                    sponsor_pool = gross_commission * 0.07
+                    net_commission = gross_commission * 0.91
+
+                    parent.wallet_balance = (parent.wallet_balance or 0.0) + net_commission
+                    parent.package_earnings_total = (parent.package_earnings_total or 0.0) + gross_commission
+                    parent.package_matched_pairs = (parent.package_matched_pairs or 0) + pairs_to_match
+
+                    if parent.package_earnings_total >= cap_limit:
+                        parent.package_status = "capped"
+                        logger.info(f"User {parent.username} reached package cap ₹{cap_limit:,.2f}. Status set to capped.")
+
+                    db.add(parent)
+
+                    comm = Commission(
+                        user_id=parent.id,
+                        amount=net_commission,
+                        type="package_binary_matching",
+                        description=f"Package Binary Match: {pairs_to_match} pair(s) @ ₹{rate_per_pair:g} = ₹{gross_commission:,.2f} (Net ₹{net_commission:,.2f} after 2% TDS & 7% Sponsor Royalty)"
+                    )
+                    db.add(comm)
+
+                    # Distribute 7% Sponsor Royalty across up to 4 levels of upline sponsors
+                    sponsor_level = 1
+                    curr_sp_id = parent.sponsor_id
+                    while curr_sp_id is not None and sponsor_level <= 4:
+                        sp = db.query(User).filter(User.id == curr_sp_id).first()
+                        if not sp:
+                            break
+                        if not sp.is_admin and sp.package_status == "active":
+                            pct = 0.04 if sponsor_level == 1 else 0.01
+                            pct_str = "4%" if sponsor_level == 1 else "1%"
+                            sp_bonus = gross_commission * pct
+                            sp_cap = 10000.0 if sp.package_plan == "plan_b" else 6000.0
+                            sp_allowed = max(0.0, sp_cap - (sp.package_earnings_total or 0.0))
+                            sp_bonus = min(sp_bonus, sp_allowed)
+
+                            if sp_bonus > 0:
+                                sp.wallet_balance = (sp.wallet_balance or 0.0) + sp_bonus
+                                sp.package_earnings_total = (sp.package_earnings_total or 0.0) + sp_bonus
+                                if sp.package_earnings_total >= sp_cap:
+                                    sp.package_status = "capped"
+                                db.add(sp)
+
+                                sp_comm = Commission(
+                                    user_id=sp.id,
+                                    amount=sp_bonus,
+                                    type="package_sponsor_bonus",
+                                    description=f"Level {sponsor_level} Package Sponsor Bonus ({pct_str}) from @{parent.username}'s match: ₹{sp_bonus:,.2f}"
+                                )
+                                db.add(sp_comm)
+
+                        curr_sp_id = sp.sponsor_id
+                        sponsor_level += 1
+
+        # Move up parent tree
+        child = parent
+        parent_id = parent.parent_id
+
 

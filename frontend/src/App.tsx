@@ -19,6 +19,7 @@ import { AdminPanel } from './pages/AdminPanel';
 import { ReturnPolicy } from './pages/ReturnPolicy';
 import { Shop } from './pages/Shop';
 import { Categories } from './pages/Categories';
+import { Packages } from './pages/Packages';
 import { About } from './pages/About';
 import { Blog } from './pages/Blog';
 import { Contact } from './pages/Contact';
@@ -110,6 +111,7 @@ export const App: React.FC = () => {
                 {/* Dedicated Public Store routes (Admins redirect to /admin) */}
                 <Route path="/" element={<StoreRoute><Home /></StoreRoute>} />
                 <Route path="/shop" element={<StoreRoute><Shop /></StoreRoute>} />
+                <Route path="/packages" element={<StoreRoute><Packages /></StoreRoute>} />
                 <Route path="/categories" element={<StoreRoute><Categories /></StoreRoute>} />
                 <Route path="/about" element={<StoreRoute><About /></StoreRoute>} />
                 <Route path="/blog" element={<StoreRoute><Blog /></StoreRoute>} />

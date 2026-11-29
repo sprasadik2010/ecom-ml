@@ -2,10 +2,16 @@ import logging
 import datetime
 from typing import Optional, List
 from sqlalchemy.orm import Session
-from .models import User, Product, Order, OrderItem, Commission, UserRankReward
-from .schemas import UserCreate, OrderCreate
+from .models import User, Product, Order, OrderItem, Commission, UserRankReward, PackageOrder, MonthlyCashback
+from .schemas import UserCreate, OrderCreate, PackageSubscribeRequest
 from .auth import get_password_hash
-from .mlm import find_binary_placement, check_and_award_commissions, get_user_qualified_nodes
+from .mlm import (
+    find_binary_placement, 
+    check_and_award_commissions, 
+    get_user_qualified_nodes,
+    propagate_package_volume_and_match,
+    check_and_update_direct_cashback
+)
 from .config import settings
 
 logger = logging.getLogger(__name__)
@@ -139,12 +145,24 @@ def create_order(db: Session, user: User, order_data: OrderCreate) -> Order:
             selected_size=item.selected_size
         )
         order_items.append(order_item)
-        
+
+    # Calculate purchase wallet redemption (up to 50% discount)
+    wallet_discount = 0.0
+    if getattr(order_data, 'use_purchase_wallet', False) and (user.purchase_wallet_balance or 0.0) > 0:
+        max_discount = total_amount * 0.50
+        wallet_discount = min(float(user.purchase_wallet_balance), max_discount)
+        user.purchase_wallet_balance -= wallet_discount
+        db.add(user)
+
+    net_payable_amount = max(0.0, total_amount - wallet_discount)
+
     # Create the Order
     order = Order(
         user_id=user.id,
         total_amount=total_amount,
         total_sw=total_sw,
+        wallet_discount=wallet_discount,
+        net_payable_amount=net_payable_amount,
         status="pending",
         shipping_name=order_data.shipping_name or user.full_name,
         shipping_address=order_data.shipping_address,
@@ -290,4 +308,107 @@ def get_all_rank_rewards(db: Session):
             "user_username": user.username if user else f"User #{r.user_id}"
         })
     return results
+
+
+# --- Package Subscription & Cashback CRUD ---
+def create_package_order(db: Session, user: User, data: PackageSubscribeRequest) -> PackageOrder:
+    pkg_order = PackageOrder(
+        user_id=user.id,
+        plan_type=data.plan_type.lower().strip(),
+        tier_amount=data.tier_amount or 3000.0,
+        status="pending",
+        payment_method=data.payment_method or "upi_qr",
+        upi_trans_id=data.upi_trans_id,
+        upi_payer_vpa=data.upi_payer_vpa,
+        payment_proof_url=data.payment_proof_url,
+        shipping_name=data.shipping_name or user.full_name,
+        shipping_address=data.shipping_address,
+        shipping_city=data.shipping_city,
+        shipping_state=data.shipping_state,
+        shipping_zip=data.shipping_zip,
+        shipping_phone=data.shipping_phone or user.phone_number,
+    )
+    db.add(pkg_order)
+    db.commit()
+    db.refresh(pkg_order)
+    return pkg_order
+
+
+def get_user_package_orders(db: Session, user_id: int) -> List[PackageOrder]:
+    return db.query(PackageOrder).filter(PackageOrder.user_id == user_id).order_by(PackageOrder.created_at.desc()).all()
+
+
+def get_all_package_orders(db: Session) -> List[PackageOrder]:
+    return db.query(PackageOrder).order_by(PackageOrder.created_at.desc()).all()
+
+
+def approve_package_order(db: Session, package_order_id: int, admin_notes: Optional[str] = None) -> PackageOrder:
+    pkg_order = db.query(PackageOrder).filter(PackageOrder.id == package_order_id).first()
+    if not pkg_order:
+        raise ValueError("Package order not found.")
+    if pkg_order.status == "approved":
+        return pkg_order
+
+    now = datetime.datetime.utcnow()
+    pkg_order.status = "approved"
+    pkg_order.approved_at = now
+    if admin_notes:
+        pkg_order.admin_notes = admin_notes
+
+    user = db.query(User).filter(User.id == pkg_order.user_id).first()
+    if not user:
+        raise ValueError("User associated with package order not found.")
+
+    # Activate Package on user
+    user.package_plan = pkg_order.plan_type
+    user.package_tier = pkg_order.tier_amount
+    user.package_status = "active"
+    user.package_joined_at = now
+    user.status = "active"
+    if not user.activated_at:
+        user.activated_at = now
+
+    # Credit purchase wallet:
+    # Plan A: ₹1,500 (50% of ₹3,000)
+    # Plan B: ₹3,000 (100% of ₹3,000)
+    credit_amount = 1500.0 if pkg_order.plan_type == "plan_a" else 3000.0
+    user.purchase_wallet_balance = (user.purchase_wallet_balance or 0.0) + credit_amount
+    pkg_order.purchase_wallet_credited = credit_amount
+
+    db.add(user)
+    db.add(pkg_order)
+    db.flush()
+
+    # Binary volume propagation & pair matching
+    propagate_package_volume_and_match(db, user)
+
+    # Check and upgrade sponsor's direct referral cashback schedule
+    if user.sponsor:
+        check_and_update_direct_cashback(db, user.sponsor)
+
+    db.commit()
+    db.refresh(pkg_order)
+    return pkg_order
+
+
+def reject_package_order(db: Session, package_order_id: int, admin_notes: Optional[str] = None) -> PackageOrder:
+    pkg_order = db.query(PackageOrder).filter(PackageOrder.id == package_order_id).first()
+    if not pkg_order:
+        raise ValueError("Package order not found.")
+    pkg_order.status = "rejected"
+    if admin_notes:
+        pkg_order.admin_notes = admin_notes
+    db.add(pkg_order)
+    db.commit()
+    db.refresh(pkg_order)
+    return pkg_order
+
+
+def get_user_monthly_cashbacks(db: Session, user_id: int) -> List[MonthlyCashback]:
+    return db.query(MonthlyCashback).filter(MonthlyCashback.user_id == user_id).order_by(MonthlyCashback.created_at.desc()).all()
+
+
+def get_all_monthly_cashbacks(db: Session) -> List[MonthlyCashback]:
+    return db.query(MonthlyCashback).order_by(MonthlyCashback.created_at.desc()).all()
+
 

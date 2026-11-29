@@ -1499,3 +1499,97 @@ def admin_delete_category(
     db.delete(category)
     db.commit()
     return {"message": "Category deleted successfully"}
+
+
+# --- Plan A & Plan B Package Endpoints ---
+
+@app.post("/packages/subscribe", response_model=schemas.PackageOrderResponse)
+def user_subscribe_package(
+    data: schemas.PackageSubscribeRequest,
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Submits a new subscription order for Plan A (Instant Purchase ₹3,000)
+    or Plan B (Advance Purchase ₹3,000).
+    """
+    plan = data.plan_type.lower().strip()
+    if plan not in ["plan_a", "plan_b"]:
+        raise HTTPException(status_code=400, detail="Invalid plan type. Must be 'plan_a' or 'plan_b'.")
+
+    # If payment proof uploaded, resolve image URL
+    if data.payment_proof_url:
+        data.payment_proof_url = imgbb.resolve_image_url(db, data.payment_proof_url)
+
+    pkg_order = crud.create_package_order(db, current_user, data)
+    logger.info(f"User @{current_user.username} submitted package subscription for {plan.upper()} (₹{pkg_order.tier_amount})")
+    return pkg_order
+
+
+@app.get("/packages/my-orders", response_model=List[schemas.PackageOrderResponse])
+def get_my_package_orders(
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db)
+):
+    return crud.get_user_package_orders(db, current_user.id)
+
+
+@app.get("/packages/my-cashbacks", response_model=List[schemas.MonthlyCashbackResponse])
+def get_my_monthly_cashbacks(
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db)
+):
+    return crud.get_user_monthly_cashbacks(db, current_user.id)
+
+
+@app.get("/admin/packages", response_model=List[schemas.PackageOrderResponse])
+def admin_get_package_orders(
+    current_admin: models.User = Depends(auth.get_current_admin),
+    db: Session = Depends(get_db)
+):
+    return crud.get_all_package_orders(db)
+
+
+class PackageOrderAction(schemas.BaseModel):
+    admin_notes: Optional[str] = None
+
+
+@app.put("/admin/packages/{package_order_id}/approve", response_model=schemas.PackageOrderResponse)
+def admin_approve_package_order(
+    package_order_id: int,
+    action: Optional[PackageOrderAction] = None,
+    current_admin: models.User = Depends(auth.get_current_admin),
+    db: Session = Depends(get_db)
+):
+    try:
+        notes = action.admin_notes if action else None
+        pkg_order = crud.approve_package_order(db, package_order_id, notes)
+        logger.info(f"Admin @{current_admin.username} approved package order #{package_order_id} for user #{pkg_order.user_id}")
+        return pkg_order
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.put("/admin/packages/{package_order_id}/reject", response_model=schemas.PackageOrderResponse)
+def admin_reject_package_order(
+    package_order_id: int,
+    action: Optional[PackageOrderAction] = None,
+    current_admin: models.User = Depends(auth.get_current_admin),
+    db: Session = Depends(get_db)
+):
+    try:
+        notes = action.admin_notes if action else None
+        pkg_order = crud.reject_package_order(db, package_order_id, notes)
+        logger.info(f"Admin @{current_admin.username} rejected package order #{package_order_id}")
+        return pkg_order
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.get("/admin/cashbacks", response_model=List[schemas.MonthlyCashbackResponse])
+def admin_get_monthly_cashbacks(
+    current_admin: models.User = Depends(auth.get_current_admin),
+    db: Session = Depends(get_db)
+):
+    return crud.get_all_monthly_cashbacks(db)
+

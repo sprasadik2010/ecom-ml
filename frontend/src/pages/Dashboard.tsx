@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
-import { IndianRupee, Award, Users, Share2, Clipboard, ShieldCheck, ShieldAlert, ShoppingBag, Landmark, ArrowRight, Star, Zap, Calendar, CheckCircle2, TrendingUp, Sparkles, Clock, LogOut, UserCog, CreditCard, Eye, EyeOff, Check, AlertCircle, X, Lock, Edit3, Mail, User as UserIcon } from 'lucide-react';
+import { IndianRupee, Award, Users, Share2, Clipboard, ShieldCheck, ShieldAlert, ShoppingBag, Landmark, ArrowRight, Star, Zap, Calendar, CheckCircle2, TrendingUp, Sparkles, Clock, LogOut, UserCog, CreditCard, Eye, EyeOff, Check, AlertCircle, X, Lock, Edit3, Mail, User as UserIcon, Gift } from 'lucide-react';
 import { API_BASE_URL } from '../context/AuthContext';
 
 interface Order {
@@ -905,6 +905,86 @@ export const Dashboard: React.FC = () => {
           </Link>
         </div>
       )}
+
+      {/* Plan A / Plan B Package & Shopping Wallet Card */}
+      <div className="bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 border border-slate-800 rounded-xl p-5 mb-8 shadow-md">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400">
+              <Gift size={22} />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="font-extrabold text-sm sm:text-base text-slate-100">
+                  {user.package_status === 'active' || user.package_status === 'capped'
+                    ? (user.package_plan === 'plan_b' ? 'Plan B: Advance Purchase Package' : 'Plan A: Instant Purchase Package')
+                    : 'Business Starter Packages (Plan A & Plan B)'}
+                </h3>
+                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                  user.package_status === 'active'
+                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                    : user.package_status === 'capped'
+                    ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                    : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                }`}>
+                  {user.package_status === 'active' ? 'ACTIVE' : user.package_status === 'capped' ? 'CAPPED' : 'AVAILABLE'}
+                </span>
+              </div>
+              <p className="text-slate-400 text-xs mt-0.5">
+                {user.package_status === 'active' || user.package_status === 'capped'
+                  ? `Package Tier: ₹${(user.package_tier || 3000).toLocaleString('en-IN')} • 50% Store Discount Available`
+                  : 'Join with ₹3,000 to get instant products, 50% store purchase wallet credits, and 15-month cashbacks.'}
+              </p>
+            </div>
+          </div>
+
+          <Link
+            to="/packages"
+            className="px-4 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-xs rounded-lg transition-all shadow flex items-center gap-1.5 shrink-0"
+          >
+            <span>{user.package_status === 'active' ? 'View Package & Cashbacks' : 'Select Package Plan'}</span>
+            <ArrowRight size={14} />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 text-xs">
+          <div className="bg-slate-950/60 p-3 rounded-lg border border-slate-800">
+            <span className="text-slate-400 text-[10px] uppercase font-bold block">Purchase / Shopping Wallet</span>
+            <span className="text-lg font-black text-emerald-400 font-mono mt-1 block">
+              ₹{(user.purchase_wallet_balance || 0).toFixed(2)}
+            </span>
+            <span className="text-[10px] text-slate-500">Redeem up to 50% on shop</span>
+          </div>
+
+          <div className="bg-slate-950/60 p-3 rounded-lg border border-slate-800">
+            <span className="text-slate-400 text-[10px] uppercase font-bold block">Package Binary Pairs</span>
+            <span className="text-lg font-black text-amber-400 font-mono mt-1 block">
+              {user.package_matched_pairs || 0} Pairs
+            </span>
+            <span className="text-[10px] text-slate-500">
+              Left: {user.package_left_count || 0} • Right: {user.package_right_count || 0}
+            </span>
+          </div>
+
+          <div className="bg-slate-950/60 p-3 rounded-lg border border-slate-800">
+            <span className="text-slate-400 text-[10px] uppercase font-bold block">Cumulative Package Income</span>
+            <span className="text-lg font-black text-slate-100 font-mono mt-1 block">
+              ₹{(user.package_earnings_total || 0).toFixed(2)}
+            </span>
+            <span className="text-[10px] text-slate-500">
+              Cap: ₹{user.package_plan === 'plan_b' ? '10,000' : '6,000 (2X)'}
+            </span>
+          </div>
+
+          <div className="bg-slate-950/60 p-3 rounded-lg border border-slate-800">
+            <span className="text-slate-400 text-[10px] uppercase font-bold block">Pair Rate & Ceiling</span>
+            <span className="text-lg font-black text-slate-100 font-mono mt-1 block">
+              {user.package_plan === 'plan_b' ? '₹400 / pair' : '₹300 / pair'}
+            </span>
+            <span className="text-[10px] text-slate-500">Ceiling: ₹5,000/day</span>
+          </div>
+        </div>
+      </div>
 
       {/* Grid: 4 Core Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">

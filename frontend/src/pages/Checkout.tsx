@@ -63,6 +63,13 @@ export const Checkout: React.FC = () => {
   const [phone, setPhone] = useState(user?.phone_number || '');
   const [upiTransId, setUpiTransId] = useState('');
   const [upiPayerVpa, setUpiPayerVpa] = useState('');
+  const [usePurchaseWallet, setUsePurchaseWallet] = useState(false);
+
+  // Purchase Wallet Calculations (Redeem up to 50% discount)
+  const purchaseWalletBalance = user?.purchase_wallet_balance || 0;
+  const maxWalletDiscount = Math.min(purchaseWalletBalance, totalAmount * 0.50);
+  const currentWalletDiscount = usePurchaseWallet ? maxWalletDiscount : 0;
+  const finalPayableAmount = Math.max(0, totalAmount - currentWalletDiscount);
 
   // Fetch backend payment configuration on mount
   useEffect(() => {
@@ -151,6 +158,7 @@ export const Checkout: React.FC = () => {
         shipping_state: stateName.trim(),
         shipping_zip: zipCode.trim(),
         shipping_phone: phone.trim(),
+        use_purchase_wallet: usePurchaseWallet,
       };
 
       const orderResponse = await fetch(`${API_BASE_URL}/orders`, {
@@ -169,11 +177,12 @@ export const Checkout: React.FC = () => {
 
       const orderData = await orderResponse.json();
       const orderId = orderData.id;
+      const payableAmount = orderData.net_payable_amount ?? orderData.total_amount;
 
       // 2. Prepare Order state & save to localStorage for reload resilience
       const pendingOrderObj: ActiveOrderInfo = {
         id: orderId,
-        amount: orderData.total_amount,
+        amount: payableAmount,
         sw: orderData.total_sw,
         shipping_name: fullName.trim(),
         shipping_address: `${address.trim()}, ${city.trim()}, ${stateName.trim()} - ${zipCode.trim()}`,
@@ -191,7 +200,7 @@ export const Checkout: React.FC = () => {
 
       // 5. If mobile UPI requested, trigger deep link
       if (launchUpiApp) {
-        const link = getUpiDeepLink(orderId, orderData.total_amount);
+        const link = getUpiDeepLink(orderId, payableAmount);
         window.location.href = link;
       }
 
@@ -711,7 +720,7 @@ export const Checkout: React.FC = () => {
                   />
                   <div className="mt-2 py-1.5 px-2 bg-amber-500/10 border border-amber-500/30 rounded-lg text-center">
                     <span className="text-[11px] font-black text-slate-900 block font-mono">
-                      PAYABLE AMOUNT: ₹{totalAmount.toFixed(2)}
+                      PAYABLE AMOUNT: ₹{finalPayableAmount.toFixed(2)}
                     </span>
                   </div>
                 </div>
@@ -824,9 +833,36 @@ export const Checkout: React.FC = () => {
               </span>
             </div>
 
+            {/* Purchase Wallet Redemption (Up to 50% discount) */}
+            {purchaseWalletBalance > 0 && (
+              <div className="bg-emerald-950/40 border border-emerald-500/30 rounded-xl p-3 space-y-2">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={usePurchaseWallet}
+                    onChange={(e) => setUsePurchaseWallet(e.target.checked)}
+                    className="mt-0.5 rounded text-emerald-500 focus:ring-emerald-500 cursor-pointer"
+                  />
+                  <div className="text-xs">
+                    <span className="font-bold text-emerald-400 block">Use Purchase Wallet</span>
+                    <span className="text-[11px] text-slate-300 block">
+                      Balance: ₹{purchaseWalletBalance.toFixed(2)} (Save up to 50%: -₹{maxWalletDiscount.toFixed(2)})
+                    </span>
+                  </div>
+                </label>
+              </div>
+            )}
+
+            {currentWalletDiscount > 0 && (
+              <div className="flex justify-between items-center text-xs text-emerald-400 font-semibold border-t border-slate-850 pt-2">
+                <span>Wallet Discount (50% max):</span>
+                <span className="font-mono">- ₹{currentWalletDiscount.toFixed(2)}</span>
+              </div>
+            )}
+
             <div className="border-t border-slate-850 pt-4 flex justify-between items-baseline">
               <span className="text-slate-200 font-bold">Payable Amount:</span>
-              <span className="text-2xl font-black text-slate-100 font-mono">₹{totalAmount.toFixed(2)}</span>
+              <span className="text-2xl font-black text-slate-100 font-mono">₹{finalPayableAmount.toFixed(2)}</span>
             </div>
 
             <button

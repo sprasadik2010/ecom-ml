@@ -79,6 +79,19 @@ class UserResponse(UserBase):
     wallet_balance: float
     current_level: int = 0
     level_name: str = "Member"
+    
+    # Package details
+    package_plan: Optional[str] = None
+    package_tier: float = 0.0
+    package_status: str = "none"
+    purchase_wallet_balance: float = 0.0
+    package_earnings_total: float = 0.0
+    package_left_count: int = 0
+    package_right_count: int = 0
+    package_first_pair_done: bool = False
+    package_matched_pairs: int = 0
+    package_joined_at: Optional[datetime] = None
+    
     created_at: datetime
     ref_token_left: Optional[str] = None
     ref_token_right: Optional[str] = None
@@ -309,6 +322,7 @@ class CartItemCreate(BaseModel):
 
 class OrderCreate(BaseModel):
     items: List[CartItemCreate]
+    use_purchase_wallet: Optional[bool] = False # Deduct up to 50% from purchase_wallet_balance
     shipping_name: Optional[str] = None
     shipping_address: Optional[str] = None
     shipping_city: Optional[str] = None
@@ -353,6 +367,8 @@ class OrderResponse(BaseModel):
     user_id: int
     total_amount: float
     total_sw: int
+    wallet_discount: float = 0.0
+    net_payable_amount: Optional[float] = None
     status: str
     payment_method: Optional[str] = "upi_qr"
     upi_trans_id: Optional[str] = None
@@ -561,4 +577,67 @@ class VerifyResetTokenResponse(BaseModel):
 
 class MessageResponse(BaseModel):
     message: str
+
+
+# --- Package Subscription & Cashback Schemas ---
+class PackageSubscribeRequest(BaseModel):
+    plan_type: str # 'plan_a' or 'plan_b'
+    tier_amount: float = 3000.0
+    payment_method: Optional[str] = "upi_qr"
+    upi_trans_id: Optional[str] = None
+    upi_payer_vpa: Optional[str] = None
+    payment_proof_url: Optional[str] = None
+    shipping_name: Optional[str] = None
+    shipping_address: Optional[str] = None
+    shipping_city: Optional[str] = None
+    shipping_state: Optional[str] = None
+    shipping_zip: Optional[str] = None
+    shipping_phone: Optional[str] = None
+
+
+class PackageOrderResponse(BaseModel):
+    id: int
+    user_id: int
+    user_username: Optional[str] = None
+    user_full_name: Optional[str] = None
+    plan_type: str
+    tier_amount: float
+    status: str
+    payment_method: Optional[str] = "upi_qr"
+    upi_trans_id: Optional[str] = None
+    upi_payer_vpa: Optional[str] = None
+    payment_proof_url: Optional[str] = None
+    purchase_wallet_credited: float = 0.0
+    shipping_name: Optional[str] = None
+    shipping_address: Optional[str] = None
+    shipping_city: Optional[str] = None
+    shipping_state: Optional[str] = None
+    shipping_zip: Optional[str] = None
+    shipping_phone: Optional[str] = None
+    admin_notes: Optional[str] = None
+    created_at: datetime
+    approved_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class MonthlyCashbackResponse(BaseModel):
+    id: int
+    user_id: int
+    user_username: Optional[str] = None
+    package_order_id: Optional[int] = None
+    plan_type: str
+    monthly_amount: float
+    total_months: int
+    months_paid: int
+    status: str
+    direct_referrals_count: int
+    last_payout_at: Optional[datetime] = None
+    next_payout_at: Optional[datetime] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
 
