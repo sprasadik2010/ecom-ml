@@ -289,7 +289,7 @@ export const Packages: React.FC = () => {
                 <p className="text-stone-400">Cumulative Income</p>
                 <p className="text-lg font-bold text-white">₹{(user?.package_earnings_total || 0).toLocaleString('en-IN')}</p>
                 <p className="text-[10px] text-stone-400">
-                  Cap: ₹{user?.package_plan === 'plan_b' ? '10,000' : '6,000 (2X)'}
+                  Cap: ₹{user?.package_plan === 'plan_b' ? '10,000' : '9,000 (3X)'}
                 </p>
               </div>
 
@@ -433,7 +433,7 @@ export const Packages: React.FC = () => {
                     <div className="flex items-start gap-2.5">
                       <Clock className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-stone-900">2X Re-topup Cap:</strong> Re-topup required when total cumulative income reaches ₹6,000.
+                        <strong className="text-stone-900">3X Re-topup Cap:</strong> Re-topup required when total cumulative income reaches ₹9,000 (3 × ₹3,000).
                       </div>
                     </div>
                   </div>

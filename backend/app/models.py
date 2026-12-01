@@ -40,7 +40,7 @@ class User(Base):
     package_status = Column(String, default="none") # 'none', 'active', 'capped'
     cash_purchase_wallet_balance = Column(Float, default=0.0) # Package Product Cash Wallet (100% redeemable for package product choices)
     purchase_wallet_balance = Column(Float, default=0.0) # Separate Discount Wallet (max 50% discount per order)
-    package_earnings_total = Column(Float, default=0.0)  # Total earnings tracked toward 2X (₹6,000) or ₹10,000 cap
+    package_earnings_total = Column(Float, default=0.0)  # Total earnings tracked toward 3X (₹9,000) or ₹10,000 cap
     package_left_count = Column(Integer, default=0)      # Package downlines on left leg
     package_right_count = Column(Integer, default=0)     # Package downlines on right leg
     package_first_pair_done = Column(Boolean, default=False) # 2:1 or 1:2 first pair requirement

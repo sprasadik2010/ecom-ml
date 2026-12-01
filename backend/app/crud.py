@@ -395,7 +395,9 @@ def approve_package_order(db: Session, package_order_id: int, admin_notes: Optio
     if not user:
         raise ValueError("User associated with package order not found.")
 
-    # Activate Package on user
+    # Activate / Re-topup Package on user (reset cycle cap counter if previously capped)
+    if user.package_status == "capped":
+        user.package_earnings_total = 0.0
     user.package_plan = pkg_order.plan_type
     user.package_tier = pkg_order.tier_amount
     user.package_status = "active"

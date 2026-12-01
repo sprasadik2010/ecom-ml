@@ -590,7 +590,7 @@ def propagate_package_volume_and_match(db: Session, joining_user: User):
     - Plan A: ₹300 per pair
     - Plan B: ₹400 per pair
     - Daily ceiling: ₹5,000 per day
-    - Re-topup (renewal) cap: ₹6,000 (Plan A) or ₹10,000 (Plan B)
+    - Re-topup (renewal) cap: ₹9,000 (3X of ₹3,000 for Plan A) or ₹10,000 (Plan B)
     - Sponsor matching bonus: 4% to direct sponsor, 1% across 3 indirect levels (7% total)
     """
     logger.info(f"Propagating package node for user {joining_user.username} (ID: {joining_user.id})")
@@ -653,8 +653,8 @@ def propagate_package_volume_and_match(db: Session, joining_user: User):
                 allowed_today = max(0.0, daily_ceiling - today_earned)
                 gross_commission = min(gross_commission, allowed_today)
 
-                # Re-topup cap check (₹6,000 for Plan A, ₹10,000 for Plan B)
-                cap_limit = 10000.0 if parent.package_plan == "plan_b" else 6000.0
+                # Re-topup cap check (₹9,000 [3X] for Plan A, ₹10,000 for Plan B)
+                cap_limit = 10000.0 if parent.package_plan == "plan_b" else 9000.0
                 current_earnings = parent.package_earnings_total or 0.0
                 allowed_by_cap = max(0.0, cap_limit - current_earnings)
                 gross_commission = min(gross_commission, allowed_by_cap)
@@ -694,7 +694,7 @@ def propagate_package_volume_and_match(db: Session, joining_user: User):
                             pct = 0.04 if sponsor_level == 1 else 0.01
                             pct_str = "4%" if sponsor_level == 1 else "1%"
                             sp_bonus = gross_commission * pct
-                            sp_cap = 10000.0 if sp.package_plan == "plan_b" else 6000.0
+                            sp_cap = 10000.0 if sp.package_plan == "plan_b" else 9000.0
                             sp_allowed = max(0.0, sp_cap - (sp.package_earnings_total or 0.0))
                             sp_bonus = min(sp_bonus, sp_allowed)
 

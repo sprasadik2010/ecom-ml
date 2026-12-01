@@ -980,7 +980,7 @@ export const Dashboard: React.FC = () => {
               ₹{(user.package_earnings_total || 0).toFixed(2)}
             </span>
             <span className="text-[10px] text-slate-500">
-              Cap: ₹{user.package_plan === 'plan_b' ? '10,000' : '6,000 (2X)'}
+              Cap: ₹{user.package_plan === 'plan_b' ? '10,000' : '9,000 (3X)'}
             </span>
           </div>
 
