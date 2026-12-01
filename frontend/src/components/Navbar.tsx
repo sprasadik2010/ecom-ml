@@ -143,7 +143,6 @@ export const Navbar: React.FC = () => {
 
   const isHomeActive = location.pathname === '/';
   const isShopActive = location.pathname === '/shop';
-  const isPackagesActive = location.pathname === '/packages';
   const isCategoriesActive = location.pathname === '/categories';
   const isAboutActive = location.pathname === '/about';
   const isBlogActive = location.pathname === '/blog';
@@ -188,17 +187,6 @@ export const Navbar: React.FC = () => {
             }`}
           >
             Shop
-          </Link>
-
-          <Link
-            to="/packages"
-            className={`transition-colors relative py-1 ${
-              isPackagesActive
-                ? 'text-[#A8435D] font-bold border-b-2 border-[#A8435D]'
-                : 'hover:text-[#A8435D]'
-            }`}
-          >
-            Packages
           </Link>
 
           {/* Categories Dropdown & Link */}
@@ -464,14 +452,6 @@ export const Navbar: React.FC = () => {
                               <span>Bank & Payout Profile</span>
                             </Link>
                             <Link
-                              to="/packages"
-                              onClick={() => setIsUserMenuOpen(false)}
-                              className="flex items-center gap-2.5 px-4 py-2 text-xs text-[#331B21] hover:bg-[#FDF4F6] hover:text-[#A8435D] font-medium"
-                            >
-                              <Layers size={14} className="text-amber-600" />
-                              <span>Joining Packages</span>
-                            </Link>
-                            <Link
                               to="/tree"
                               onClick={() => setIsUserMenuOpen(false)}
                               className="flex items-center gap-2.5 px-4 py-2 text-xs text-[#331B21] hover:bg-[#FDF4F6] hover:text-[#A8435D] font-medium"
@@ -596,13 +576,6 @@ export const Navbar: React.FC = () => {
                 className="py-2 px-3 rounded-xl hover:bg-[#FDF4F6] hover:text-[#A8435D] transition-colors"
               >
                 Shop All Products
-              </Link>
-              <Link
-                to="/packages"
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="py-2 px-3 rounded-xl hover:bg-[#FDF4F6] hover:text-[#A8435D] transition-colors"
-              >
-                Business Packages
               </Link>
               <Link
                 to="/categories"

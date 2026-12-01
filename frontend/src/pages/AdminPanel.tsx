@@ -266,6 +266,7 @@ interface PackageOrderItem {
   payment_proof_url?: string;
   cash_wallet_credited: number;
   purchase_wallet_credited: number;
+  sw_credited?: number;
   shipping_name?: string;
   shipping_address?: string;
   shipping_city?: string;
@@ -328,6 +329,8 @@ export const AdminPanel: React.FC = () => {
   const [approvingPackageId, setApprovingPackageId] = useState<number | null>(null);
   const [rejectingPackageId, setRejectingPackageId] = useState<number | null>(null);
   const [packageProofModalUrl, setPackageProofModalUrl] = useState<string | null>(null);
+  const [packageSwForm, setPackageSwForm] = useState<{ plan_a_sw: number; plan_b_sw: number }>({ plan_a_sw: 0, plan_b_sw: 0 });
+  const [savingPackageSw, setSavingPackageSw] = useState(false);
 
   // ImgBB Cloud Storage State
   const [imgbbSettings, setImgbbSettings] = useState<ImgBBSettings | null>(null);
@@ -1018,6 +1021,53 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
+  const fetchPackageSwConfig = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin/packages/config`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setPackageSwForm({
+          plan_a_sw: Number(data.plan_a_sw || 0),
+          plan_b_sw: Number(data.plan_b_sw || 0)
+        });
+      }
+    } catch (err) {
+      console.warn('Could not fetch package SW config', err);
+    }
+  };
+
+  const handleSavePackageSwConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingPackageSw) return;
+    setSavingPackageSw(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/admin/packages/config`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          plan_a_sw: Math.max(0, Number(packageSwForm.plan_a_sw) || 0),
+          plan_b_sw: Math.max(0, Number(packageSwForm.plan_b_sw) || 0)
+        })
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.detail || 'Failed to update package SW configuration.');
+      }
+      const data = await res.json();
+      setPackageSwForm({ plan_a_sw: data.plan_a_sw, plan_b_sw: data.plan_b_sw });
+      triggerSuccess(`Saved Package SW Points: Plan A = ${data.plan_a_sw} SW, Plan B = ${data.plan_b_sw} SW!`);
+    } catch (err: any) {
+      triggerError(err.message || 'Error saving package SW settings.');
+    } finally {
+      setSavingPackageSw(false);
+    }
+  };
+
   const handleApprovePackage = async (orderId: number) => {
     if (approvingPackageId) return;
     setApprovingPackageId(orderId);
@@ -1035,7 +1085,8 @@ export const AdminPanel: React.FC = () => {
         throw new Error(data.detail || 'Failed to approve package subscription.');
       }
       const data = await res.json();
-      triggerSuccess(`Package Order #${orderId} (${data.plan_type.toUpperCase().replace('_', ' ')}) approved! Cash Wallet: +₹${(data.cash_wallet_credited || 0).toLocaleString('en-IN')}, Discount Wallet: +₹${data.purchase_wallet_credited.toLocaleString('en-IN')}.`);
+      const swMsg = (data.sw_credited || 0) > 0 ? `, SW Distributed: +${data.sw_credited} SW` : '';
+      triggerSuccess(`Package Order #${orderId} (${data.plan_type.toUpperCase().replace('_', ' ')}) approved! Cash Wallet: +₹${(data.cash_wallet_credited || 0).toLocaleString('en-IN')}, Discount Wallet: +₹${data.purchase_wallet_credited.toLocaleString('en-IN')}${swMsg}.`);
       await Promise.all([fetchPackageOrders(), fetchMonthlyCashbacks(), fetchUsers(), fetchCommissions(), fetchStats()]);
     } catch (err: any) {
       triggerError(err.message || 'Package approval failed.');
@@ -1105,7 +1156,7 @@ export const AdminPanel: React.FC = () => {
     } else if (tab === 'orders') {
       await Promise.all([fetchOrders(), fetchUsers()]);
     } else if (tab === 'packages') {
-      await Promise.all([fetchPackageOrders(), fetchMonthlyCashbacks(), fetchUsers()]);
+      await Promise.all([fetchPackageOrders(), fetchMonthlyCashbacks(), fetchUsers(), fetchPackageSwConfig()]);
     } else if (tab === 'commissions') {
       await Promise.all([fetchCommissions(), fetchUsers()]);
     } else if (tab === 'rewards') {
@@ -4085,6 +4136,61 @@ export const AdminPanel: React.FC = () => {
                     </span>
                   </div>
                 </div>
+
+                {/* Admin-Configurable Package SW Points Setting */}
+                <form
+                  onSubmit={handleSavePackageSwConfig}
+                  className="mt-6 pt-6 border-t border-slate-850 flex flex-col lg:flex-row lg:items-end justify-between gap-4 bg-slate-950/50 p-4 rounded-xl border border-slate-800"
+                >
+                  <div className="space-y-1 max-w-xl">
+                    <h3 className="text-xs font-extrabold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                      <Zap size={14} />
+                      <span>Package SW Points Distribution Setting</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-400 leading-relaxed">
+                      Set how many SW points are awarded to the buyer & propagated to upline ancestors (standard SW matching & rank progression) when a ₹3,000 package order is approved.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                        Plan A SW
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        value={packageSwForm.plan_a_sw}
+                        onChange={(e) => setPackageSwForm(prev => ({ ...prev, plan_a_sw: Number(e.target.value) || 0 }))}
+                        className="w-28 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-amber-300 focus:outline-none focus:border-amber-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
+                        Plan B SW
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        value={packageSwForm.plan_b_sw}
+                        onChange={(e) => setPackageSwForm(prev => ({ ...prev, plan_b_sw: Number(e.target.value) || 0 }))}
+                        className="w-28 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-emerald-300 focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={savingPackageSw}
+                      className="px-4 py-1.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-black text-xs rounded-lg transition-all shadow cursor-pointer flex items-center gap-1.5 h-[30px]"
+                    >
+                      {savingPackageSw ? <RefreshCw size={12} className="animate-spin" /> : <Save size={13} />}
+                      <span>{savingPackageSw ? 'Saving...' : 'Save SW'}</span>
+                    </button>
+                  </div>
+                </form>
               </div>
 
               {/* Subscriptions List Card */}
@@ -4275,6 +4381,11 @@ export const AdminPanel: React.FC = () => {
                                   <span className="text-amber-400 font-bold block">
                                     Disc: +₹{order.purchase_wallet_credited.toLocaleString('en-IN')}
                                   </span>
+                                  {(order.sw_credited || 0) > 0 && (
+                                    <span className="text-sky-400 font-bold font-mono block">
+                                      +{order.sw_credited} SW
+                                    </span>
+                                  )}
                                 </div>
                               ) : (
                                 <span className="text-[11px] text-rose-400">Rejected</span>

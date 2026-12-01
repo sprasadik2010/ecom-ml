@@ -43,6 +43,7 @@ export const Packages: React.FC = () => {
   // User package data
   const [myOrders, setMyOrders] = useState<PackageOrder[]>([]);
   const [myCashbacks, setMyCashbacks] = useState<MonthlyCashback[]>([]);
+  const [packageSwConfig, setPackageSwConfig] = useState<{ plan_a_sw: number; plan_b_sw: number }>({ plan_a_sw: 0, plan_b_sw: 0 });
   const [loadingData, setLoadingData] = useState(false);
 
   // Form inputs for subscription (no shipping address required at joining time; products picked anytime in Shop!)
@@ -55,16 +56,19 @@ export const Packages: React.FC = () => {
   const merchantUpiId = 'sharathponnammu@oksbi';
   const merchantUpiName = 'sharath kumar';
 
-  // Fetch user package orders & cashbacks
+  // Fetch user package orders, cashbacks & SW config
   const fetchPackageData = async () => {
     if (!token) return;
     setLoadingData(true);
     try {
-      const [ordersRes, cashbacksRes] = await Promise.all([
+      const [ordersRes, cashbacksRes, configRes] = await Promise.all([
         fetch(`${API_BASE_URL}/packages/my-orders`, {
           headers: { Authorization: `Bearer ${token}` }
         }),
         fetch(`${API_BASE_URL}/packages/my-cashbacks`, {
+          headers: { Authorization: `Bearer ${token}` }
+        }),
+        fetch(`${API_BASE_URL}/packages/config`, {
           headers: { Authorization: `Bearer ${token}` }
         })
       ]);
@@ -76,6 +80,13 @@ export const Packages: React.FC = () => {
       if (cashbacksRes.ok) {
         const data = await cashbacksRes.json();
         setMyCashbacks(data);
+      }
+      if (configRes.ok) {
+        const data = await configRes.json();
+        setPackageSwConfig({
+          plan_a_sw: Number(data.plan_a_sw || 0),
+          plan_b_sw: Number(data.plan_b_sw || 0)
+        });
       }
     } catch (err) {
       console.warn('Could not fetch package orders:', err);
@@ -198,6 +209,14 @@ export const Packages: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#FAF7F2] py-8 px-4 sm:px-6 lg:px-8">
       <div className="max-w-6xl mx-auto space-y-8">
+        <div className="flex items-center justify-between">
+          <Link
+            to="/dashboard"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-stone-600 hover:text-[#A8435D] bg-white px-3.5 py-2 rounded-xl border border-stone-200 shadow-xs transition"
+          >
+            ← Back to Dashboard
+          </Link>
+        </div>
 
         {/* Hero Header */}
         <div className="text-center space-y-3">
@@ -335,7 +354,13 @@ export const Packages: React.FC = () => {
                     <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
                       PLAN A • INSTANT PURCHASE
                     </span>
-                    <span className="text-xs text-stone-500 font-medium">Standard Tier</span>
+                    {packageSwConfig.plan_a_sw > 0 ? (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-sky-100 text-sky-800">
+                        +{packageSwConfig.plan_a_sw} SW Points
+                      </span>
+                    ) : (
+                      <span className="text-xs text-stone-500 font-medium">Standard Tier</span>
+                    )}
                   </div>
 
                   <div>
@@ -437,10 +462,15 @@ export const Packages: React.FC = () => {
 
                 <div className="space-y-6">
                   {/* Badge */}
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2 pt-3">
                     <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
                       PLAN B • ADVANCE PURCHASE
                     </span>
+                    {packageSwConfig.plan_b_sw > 0 && (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-sky-100 text-sky-800">
+                        +{packageSwConfig.plan_b_sw} SW Points
+                      </span>
+                    )}
                   </div>
 
                   <div>
@@ -682,6 +712,11 @@ export const Packages: React.FC = () => {
                                 <p className="text-amber-700 font-bold">
                                   Discount Wallet: +₹{order.purchase_wallet_credited.toLocaleString('en-IN')}
                                 </p>
+                                {(order.sw_credited || 0) > 0 && (
+                                  <p className="text-sky-700 font-bold">
+                                    SW Points Credited: +{order.sw_credited} SW
+                                  </p>
+                                )}
                               </div>
                             ) : order.status === 'pending' ? (
                               <p className="text-amber-700">Verification in progress by Admin</p>

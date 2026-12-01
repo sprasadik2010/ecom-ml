@@ -1544,6 +1544,33 @@ def get_my_monthly_cashbacks(
     return crud.get_user_monthly_cashbacks(db, current_user.id)
 
 
+@app.get("/packages/config", response_model=schemas.PackageSWConfigResponse)
+def get_member_package_config(
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db)
+):
+    return crud.get_package_sw_config(db)
+
+
+@app.get("/admin/packages/config", response_model=schemas.PackageSWConfigResponse)
+def admin_get_package_config(
+    current_admin: models.User = Depends(auth.get_current_admin),
+    db: Session = Depends(get_db)
+):
+    return crud.get_package_sw_config(db)
+
+
+@app.put("/admin/packages/config", response_model=schemas.PackageSWConfigResponse)
+def admin_update_package_config(
+    config: schemas.PackageSWConfigUpdate,
+    current_admin: models.User = Depends(auth.get_current_admin),
+    db: Session = Depends(get_db)
+):
+    updated = crud.update_package_sw_config(db, config.plan_a_sw, config.plan_b_sw)
+    logger.info(f"Admin @{current_admin.username} updated package SW config: Plan A={updated['plan_a_sw']} SW, Plan B={updated['plan_b_sw']} SW")
+    return updated
+
+
 @app.get("/admin/packages", response_model=List[schemas.PackageOrderResponse])
 def admin_get_package_orders(
     current_admin: models.User = Depends(auth.get_current_admin),

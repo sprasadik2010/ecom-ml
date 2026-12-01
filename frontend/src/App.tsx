@@ -111,7 +111,6 @@ export const App: React.FC = () => {
                 {/* Dedicated Public Store routes (Admins redirect to /admin) */}
                 <Route path="/" element={<StoreRoute><Home /></StoreRoute>} />
                 <Route path="/shop" element={<StoreRoute><Shop /></StoreRoute>} />
-                <Route path="/packages" element={<StoreRoute><Packages /></StoreRoute>} />
                 <Route path="/categories" element={<StoreRoute><Categories /></StoreRoute>} />
                 <Route path="/about" element={<StoreRoute><About /></StoreRoute>} />
                 <Route path="/blog" element={<StoreRoute><Blog /></StoreRoute>} />
@@ -142,6 +141,14 @@ export const App: React.FC = () => {
                   element={
                     <MemberRoute>
                       <Dashboard />
+                    </MemberRoute>
+                  }
+                />
+                <Route
+                  path="/packages"
+                  element={
+                    <MemberRoute>
+                      <Packages />
                     </MemberRoute>
                   }
                 />

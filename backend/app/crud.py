@@ -2,7 +2,7 @@ import logging
 import datetime
 from typing import Optional, List
 from sqlalchemy.orm import Session
-from .models import User, Product, Order, OrderItem, Commission, UserRankReward, PackageOrder, MonthlyCashback
+from .models import User, Product, Order, OrderItem, Commission, UserRankReward, PackageOrder, MonthlyCashback, SystemSetting
 from .schemas import UserCreate, OrderCreate, PackageSubscribeRequest
 from .auth import get_password_hash
 from .mlm import (
@@ -446,8 +446,20 @@ def approve_package_order(db: Session, package_order_id: int, admin_notes: Optio
         db.add(plan_b_product_schedule)
         db.flush()
 
-    # Binary volume propagation & pair matching
+    # Binary volume propagation & pair matching (Package specific ₹300 / ₹400 pairs)
     propagate_package_volume_and_match(db, user)
+
+    # Normal SW Point distribution configurable by Admin (buyer personal_sw + ancestors SW matching/rank progression)
+    sw_config = get_package_sw_config(db)
+    sw_to_credit = sw_config["plan_a_sw"] if pkg_order.plan_type == "plan_a" else sw_config["plan_b_sw"]
+    if sw_to_credit > 0:
+        user.personal_sw = (user.personal_sw or 0.0) + sw_to_credit
+        pkg_order.sw_credited = sw_to_credit
+        db.add(user)
+        db.add(pkg_order)
+        db.flush()
+        check_and_award_commissions(db, user, sw_to_credit)
+        logger.info(f"Distributed {sw_to_credit} SW to @{user.username} and ancestors for package #{pkg_order.id} ({pkg_order.plan_type})")
 
     # Check and upgrade sponsor's direct referral cashback schedule
     if user.sponsor:
@@ -456,6 +468,40 @@ def approve_package_order(db: Session, package_order_id: int, admin_notes: Optio
     db.commit()
     db.refresh(pkg_order)
     return pkg_order
+
+
+def get_package_sw_config(db: Session) -> dict:
+    """Fetches admin-configured SW points awarded for Plan A and Plan B package approvals."""
+    def _read_float(key: str) -> float:
+        row = db.query(SystemSetting).filter(SystemSetting.key == key).first()
+        if not row or row.value is None:
+            return 0.0
+        try:
+            return max(0.0, float(row.value))
+        except (ValueError, TypeError):
+            return 0.0
+
+    return {
+        "plan_a_sw": _read_float("package_plan_a_sw"),
+        "plan_b_sw": _read_float("package_plan_b_sw"),
+    }
+
+
+def update_package_sw_config(db: Session, plan_a_sw: float, plan_b_sw: float) -> dict:
+    """Updates admin-configured SW points per package in system_settings."""
+    pairs = [
+        ("package_plan_a_sw", max(0.0, float(plan_a_sw)), "SW points awarded on Plan A package approval"),
+        ("package_plan_b_sw", max(0.0, float(plan_b_sw)), "SW points awarded on Plan B package approval"),
+    ]
+    for key, val, desc in pairs:
+        row = db.query(SystemSetting).filter(SystemSetting.key == key).first()
+        if not row:
+            row = SystemSetting(key=key, value=str(val), description=desc)
+        else:
+            row.value = str(val)
+        db.add(row)
+    db.commit()
+    return {"plan_a_sw": max(0.0, float(plan_a_sw)), "plan_b_sw": max(0.0, float(plan_b_sw))}
 
 
 def reject_package_order(db: Session, package_order_id: int, admin_notes: Optional[str] = None) -> PackageOrder:

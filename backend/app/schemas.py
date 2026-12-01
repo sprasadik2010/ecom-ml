@@ -111,6 +111,8 @@ class UserResponse(UserBase):
         from_attributes = True
 
 
+
+
 class UserProfileUpdate(BaseModel):
     full_name: Optional[str] = None
     phone_number: Optional[str] = None
@@ -210,6 +212,8 @@ class TreeNodeResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
 
 
 class LevelDefinitionResponse(BaseModel):
@@ -314,6 +318,8 @@ class ProductResponse(ProductBase):
         from_attributes = True
 
 
+
+
 # --- Order Schemas ---
 class CartItemCreate(BaseModel):
     product_id: int
@@ -344,6 +350,8 @@ class OrderItemResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
 
 class OrderCheckoutRequest(BaseModel):
     payment_method: Optional[str] = "upi_qr"
@@ -405,6 +413,8 @@ class OrderResponse(BaseModel):
         from_attributes = True
 
 
+
+
 class PaymentConfigResponse(BaseModel):
     upi_id: str
     upi_name: str
@@ -421,6 +431,8 @@ class CommissionResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
 
 
 # --- Admin Action Schemas ---
@@ -495,6 +507,8 @@ class CategoryResponse(CategoryBase):
         from_attributes = True
 
 
+
+
 # --- Rank & Royalty Reward Schemas ---
 class UserRankRewardResponse(BaseModel):
     id: int
@@ -512,6 +526,8 @@ class UserRankRewardResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
 
 
 class RewardProcessResponse(BaseModel):
@@ -552,6 +568,8 @@ class ImageUploadResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
 
 
 # --- Password Reset Schemas ---
@@ -612,6 +630,7 @@ class PackageOrderResponse(BaseModel):
     payment_proof_url: Optional[str] = None
     cash_wallet_credited: float = 0.0
     purchase_wallet_credited: float = 0.0
+    sw_credited: float = 0.0
     shipping_name: Optional[str] = None
     shipping_address: Optional[str] = None
     shipping_city: Optional[str] = None
@@ -624,6 +643,8 @@ class PackageOrderResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
 
 
 class MonthlyCashbackResponse(BaseModel):
@@ -644,5 +665,17 @@ class MonthlyCashbackResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class PackageSWConfigResponse(BaseModel):
+    plan_a_sw: float = 0.0
+    plan_b_sw: float = 0.0
+
+
+class PackageSWConfigUpdate(BaseModel):
+    plan_a_sw: float = Field(..., ge=0.0)
+    plan_b_sw: float = Field(..., ge=0.0)
+
+
 
 

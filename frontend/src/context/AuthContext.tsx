@@ -73,6 +73,7 @@ export interface PackageOrder {
   payment_proof_url?: string;
   cash_wallet_credited: number;
   purchase_wallet_credited: number;
+  sw_credited?: number;
   shipping_name?: string;
   shipping_address?: string;
   shipping_city?: string;

@@ -357,9 +357,10 @@ class PackageOrder(Base):
     upi_payer_vpa = Column(String, nullable=True)
     payment_proof_url = Column(String, nullable=True)
     
-    # Wallet credits
+    # Wallet & SW credits
     cash_wallet_credited = Column(Float, default=0.0)     # Product Cash Wallet credited (100% redeemable)
     purchase_wallet_credited = Column(Float, default=0.0) # Discount Wallet credited (50% redeemable)
+    sw_credited = Column(Float, default=0.0)              # Personal & team SW distributed upon package approval
 
     # Shipping Details (Plan A instant delivery or Plan B monthly dispatch)
     shipping_name = Column(String, nullable=True)
