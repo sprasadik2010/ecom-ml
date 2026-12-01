@@ -146,21 +146,40 @@ def create_order(db: Session, user: User, order_data: OrderCreate) -> Order:
         )
         order_items.append(order_item)
 
-    # Calculate purchase wallet redemption (up to 50% discount)
-    wallet_discount = 0.0
-    if getattr(order_data, 'use_purchase_wallet', False) and (user.purchase_wallet_balance or 0.0) > 0:
-        max_discount = total_amount * 0.50
-        wallet_discount = min(float(user.purchase_wallet_balance), max_discount)
-        user.purchase_wallet_balance -= wallet_discount
-        db.add(user)
+    # Mutually exclusive wallet redemption (never combined in the same order):
+    # 1) 'cash_wallet': Package Product Cash Wallet (100% redeemable up to available balance; excess paid via UPI)
+    # 2) 'discount_wallet': Separate Discount Wallet (strictly capped at 50% of order total)
+    requested_wallet = (getattr(order_data, 'wallet_type', None) or '').strip().lower()
+    if not requested_wallet and getattr(order_data, 'use_purchase_wallet', False):
+        requested_wallet = 'discount_wallet'
 
-    net_payable_amount = max(0.0, total_amount - wallet_discount)
+    wallet_type_used = None
+    wallet_discount = 0.0
+
+    if requested_wallet == 'cash_wallet':
+        cash_bal = float(user.cash_purchase_wallet_balance or 0.0)
+        if cash_bal > 0:
+            wallet_discount = round(min(cash_bal, total_amount), 2)
+            user.cash_purchase_wallet_balance = round(cash_bal - wallet_discount, 2)
+            wallet_type_used = 'cash_wallet'
+            db.add(user)
+    elif requested_wallet == 'discount_wallet':
+        disc_bal = float(user.purchase_wallet_balance or 0.0)
+        if disc_bal > 0:
+            max_discount = total_amount * 0.50
+            wallet_discount = round(min(disc_bal, max_discount), 2)
+            user.purchase_wallet_balance = round(disc_bal - wallet_discount, 2)
+            wallet_type_used = 'discount_wallet'
+            db.add(user)
+
+    net_payable_amount = round(max(0.0, total_amount - wallet_discount), 2)
 
     # Create the Order
     order = Order(
         user_id=user.id,
         total_amount=total_amount,
         total_sw=total_sw,
+        wallet_type_used=wallet_type_used,
         wallet_discount=wallet_discount,
         net_payable_amount=net_payable_amount,
         status="pending",
@@ -179,6 +198,23 @@ def create_order(db: Session, user: User, order_data: OrderCreate) -> Order:
     db.commit()
     db.refresh(order)
     return order
+
+
+def refund_order_wallet(db: Session, order: Order) -> None:
+    """Restores deducted wallet balance back to the appropriate separate wallet when a pending order is cancelled."""
+    refund_amt = float(order.wallet_discount or 0.0)
+    if refund_amt <= 0:
+        return
+
+    buyer = db.query(User).filter(User.id == order.user_id).first()
+    if not buyer:
+        return
+
+    if order.wallet_type_used == "cash_wallet":
+        buyer.cash_purchase_wallet_balance = round((buyer.cash_purchase_wallet_balance or 0.0) + refund_amt, 2)
+    else:
+        buyer.purchase_wallet_balance = round((buyer.purchase_wallet_balance or 0.0) + refund_amt, 2)
+    db.add(buyer)
 
 
 def complete_checkout(db: Session, order: Order) -> Order:
@@ -368,16 +404,47 @@ def approve_package_order(db: Session, package_order_id: int, admin_notes: Optio
     if not user.activated_at:
         user.activated_at = now
 
-    # Credit purchase wallet:
-    # Plan A: ₹1,500 (50% of ₹3,000)
-    # Plan B: ₹3,000 (100% of ₹3,000)
-    credit_amount = 1500.0 if pkg_order.plan_type == "plan_a" else 3000.0
-    user.purchase_wallet_balance = (user.purchase_wallet_balance or 0.0) + credit_amount
-    pkg_order.purchase_wallet_credited = credit_amount
+    # Credit SEPARATE wallets upon package approval:
+    # Plan A (₹3,000):
+    #   1) Cash Product Purchase Wallet: ₹3,000 (100% redeemable against store products anytime)
+    #   2) Separate Discount Wallet: ₹1,500 (50% max discount on separate future orders)
+    # Plan B (₹3,000):
+    #   1) Cash Product Purchase Wallet: ₹500 immediately (Month 1 of 6) + 5 scheduled monthly ₹500 credits
+    #   2) Separate Discount Wallet: ₹3,000 (100% upfront, 50% max discount on separate future orders)
+    if pkg_order.plan_type == "plan_a":
+        cash_credit = float(pkg_order.tier_amount or 3000.0)
+        discount_credit = 1500.0
+    else:
+        cash_credit = 500.0
+        discount_credit = float(pkg_order.tier_amount or 3000.0)
+
+    user.cash_purchase_wallet_balance = round((user.cash_purchase_wallet_balance or 0.0) + cash_credit, 2)
+    user.purchase_wallet_balance = round((user.purchase_wallet_balance or 0.0) + discount_credit, 2)
+    pkg_order.cash_wallet_credited = cash_credit
+    pkg_order.purchase_wallet_credited = discount_credit
 
     db.add(user)
     db.add(pkg_order)
     db.flush()
+
+    # For Plan B, schedule the remaining 5 monthly ₹500 product wallet credits (Total 6 months = ₹3,000)
+    if pkg_order.plan_type == "plan_b":
+        plan_b_product_schedule = MonthlyCashback(
+            user_id=user.id,
+            package_order_id=pkg_order.id,
+            plan_type="plan_b",
+            monthly_amount=500.0,
+            total_months=6,
+            months_paid=1, # Month 1 credited immediately on approval
+            status="active",
+            reward_target="product_wallet",
+            direct_referrals_count=0,
+            created_at=now,
+            last_payout_at=now,
+            next_payout_at=now + datetime.timedelta(days=30),
+        )
+        db.add(plan_b_product_schedule)
+        db.flush()
 
     # Binary volume propagation & pair matching
     propagate_package_volume_and_match(db, user)

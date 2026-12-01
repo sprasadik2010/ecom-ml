@@ -729,12 +729,13 @@ def user_cancel_order(
     if order.status != "pending":
         raise HTTPException(status_code=400, detail="Only pending orders can be cancelled.")
     
-    # Restore product inventory stock
+    # Restore product inventory stock and refunded wallet amount
     for item in order.items:
         product = db.query(models.Product).filter(models.Product.id == item.product_id).first()
         if product:
             product.stock += item.quantity
-    
+
+    crud.refund_order_wallet(db, order)
     order.status = "cancelled"
     db.commit()
     db.refresh(order)
@@ -1131,6 +1132,7 @@ def admin_update_order_status(
                 if product:
                     product.stock += item.quantity
                     db.add(product)
+            crud.refund_order_wallet(db, order)
         order.status = "cancelled"
         db.commit()
     else:
@@ -1592,4 +1594,44 @@ def admin_get_monthly_cashbacks(
     db: Session = Depends(get_db)
 ):
     return crud.get_all_monthly_cashbacks(db)
+
+
+@app.post("/packages/upload-proof")
+def user_upload_payment_proof(
+    request: Request,
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    current_user: models.User = Depends(auth.get_current_user),
+    db: Session = Depends(get_db)
+):
+    """Allows an authenticated member to upload a UPI payment proof screenshot for a package subscription."""
+    import time
+    static_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static")
+    os.makedirs(static_path, exist_ok=True)
+
+    clean_filename = "".join(c for c in (file.filename or "proof.jpg") if c.isalnum() or c in "._-").strip() or "proof.jpg"
+    unique_name = f"proof_{current_user.id}_{int(time.time() * 1000)}_{clean_filename}"
+    file_path = os.path.join(static_path, unique_name)
+
+    try:
+        with open(file_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+        file_size = os.path.getsize(file_path)
+        base_url = str(request.base_url).rstrip("/")
+        local_url = f"{base_url}/static/{unique_name}"
+
+        upload_record = models.ImageUpload(
+            local_filename=unique_name,
+            local_url=local_url,
+            file_size=file_size,
+            status="pending"
+        )
+        db.add(upload_record)
+        db.commit()
+        db.refresh(upload_record)
+        background_tasks.add_task(imgbb.background_upload_to_imgbb, upload_record.id)
+        return {"image_url": local_url, "upload_id": upload_record.id}
+    except Exception as e:
+        logger.error(f"Error saving package payment proof: {e}")
+        raise HTTPException(status_code=500, detail="Could not save payment proof image.")
 

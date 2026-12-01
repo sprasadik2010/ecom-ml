@@ -45,13 +45,7 @@ export const Packages: React.FC = () => {
   const [myCashbacks, setMyCashbacks] = useState<MonthlyCashback[]>([]);
   const [loadingData, setLoadingData] = useState(false);
 
-  // Form inputs for subscription
-  const [shippingName, setShippingName] = useState(user?.full_name || '');
-  const [shippingAddress, setShippingAddress] = useState('');
-  const [shippingCity, setShippingCity] = useState('');
-  const [shippingState, setShippingState] = useState('');
-  const [shippingZip, setShippingZip] = useState('');
-  const [shippingPhone, setShippingPhone] = useState(user?.phone_number || '');
+  // Form inputs for subscription (no shipping address required at joining time; products picked anytime in Shop!)
   const [upiTransId, setUpiTransId] = useState('');
   const [upiPayerVpa, setUpiPayerVpa] = useState('');
   const [paymentProofUrl, setPaymentProofUrl] = useState('');
@@ -60,12 +54,6 @@ export const Packages: React.FC = () => {
 
   const merchantUpiId = 'sharathponnammu@oksbi';
   const merchantUpiName = 'sharath kumar';
-
-  // Sync user details
-  useEffect(() => {
-    if (user?.full_name && !shippingName) setShippingName(user.full_name);
-    if (user?.phone_number && !shippingPhone) setShippingPhone(user.phone_number);
-  }, [user]);
 
   // Fetch user package orders & cashbacks
   const fetchPackageData = async () => {
@@ -122,7 +110,7 @@ export const Packages: React.FC = () => {
     formData.append('file', file);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/admin/upload`, {
+      const res = await fetch(`${API_BASE_URL}/packages/upload-proof`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: formData
@@ -151,11 +139,6 @@ export const Packages: React.FC = () => {
     if (!selectedPlan) return;
     if (submitting) return;
 
-    if (!shippingName.trim() || !shippingAddress.trim() || !shippingPhone.trim()) {
-      setError('Please provide complete shipping and contact details.');
-      return;
-    }
-
     if (!upiTransId.trim() && !paymentProofUrl) {
       setError('Please provide your 12-digit UPI Reference / UTR Number or upload payment proof screenshot.');
       return;
@@ -171,13 +154,7 @@ export const Packages: React.FC = () => {
         payment_method: 'upi_qr',
         upi_trans_id: upiTransId.trim() || undefined,
         upi_payer_vpa: upiPayerVpa.trim() || undefined,
-        payment_proof_url: paymentProofUrl || undefined,
-        shipping_name: shippingName.trim(),
-        shipping_address: shippingAddress.trim(),
-        shipping_city: shippingCity.trim(),
-        shipping_state: shippingState.trim(),
-        shipping_zip: shippingZip.trim(),
-        shipping_phone: shippingPhone.trim()
+        payment_proof_url: paymentProofUrl || undefined
       };
 
       const res = await fetch(`${API_BASE_URL}/packages/subscribe`, {
@@ -277,9 +254,15 @@ export const Packages: React.FC = () => {
               <h3 className="text-xl font-bold">
                 {user?.package_plan === 'plan_b' ? 'Plan B: Advance Purchase Package' : 'Plan A: Instant Purchase Package'} (₹{user?.package_tier?.toLocaleString('en-IN')})
               </h3>
-              <p className="text-xs text-stone-300">
-                Purchase Wallet Balance: <span className="font-bold text-amber-400">₹{(user?.purchase_wallet_balance || 0).toLocaleString('en-IN')}</span> (use up to 50% on shop orders)
-              </p>
+              <div className="flex flex-wrap gap-3 text-xs text-stone-300 pt-1">
+                <span>
+                  Cash Product Wallet: <strong className="text-emerald-400">₹{(user?.cash_purchase_wallet_balance || 0).toLocaleString('en-IN')}</strong> (100% Shop Redeem)
+                </span>
+                <span className="text-stone-500">•</span>
+                <span>
+                  Discount Wallet: <strong className="text-amber-400">₹{(user?.purchase_wallet_balance || 0).toLocaleString('en-IN')}</strong> (50% Max Off)
+                </span>
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-4 text-xs">
@@ -369,8 +352,8 @@ export const Packages: React.FC = () => {
                       <span className="text-xs text-stone-500 block">One-time Joining Cost</span>
                     </div>
                     <div className="text-right">
-                      <span className="text-sm font-bold text-amber-600 block">+ ₹1,500</span>
-                      <span className="text-[10px] text-stone-500">Shopping Wallet (50%)</span>
+                      <span className="text-sm font-bold text-amber-600 block">₹3,000 Cash + ₹1,500 Discount</span>
+                      <span className="text-[10px] text-stone-500">Two Separate Wallets Credited</span>
                     </div>
                   </div>
 
@@ -379,21 +362,21 @@ export const Packages: React.FC = () => {
                     <div className="flex items-start gap-2.5">
                       <ShoppingBag className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-stone-900">Products Received:</strong> ₹3,000 worth of premium products delivered immediately.
+                        <strong className="text-stone-900">Product Cash Wallet (₹3,000):</strong> ₹3,000 credited immediately so you can freely pick any products anytime (100% redeemable; pay only excess cash/UPI if cart exceeds ₹3,000).
                       </div>
                     </div>
 
                     <div className="flex items-start gap-2.5">
                       <Wallet className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-stone-900">Shopping Wallet:</strong> ₹1,500 credited to account. Redeem up to 50% on future store orders.
+                        <strong className="text-stone-900">Separate Discount Wallet (₹1,500):</strong> Use on separate future orders for up to 50% discount (e.g., ₹1,000 item = ₹500 Discount Wallet + ₹500 Cash).
                       </div>
                     </div>
 
                     <div className="flex items-start gap-2.5">
                       <TrendingUp className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-stone-900">Binary Matching:</strong> ₹300 per pair. First pair 2:1 or 1:2, subsequent pairs 1:1.
+                        <strong className="text-stone-900">Binary Matching:</strong> ₹300 per pair (matches across Plan A & Plan B legs). First pair 2:1 or 1:2, subsequent pairs 1:1.
                       </div>
                     </div>
 
@@ -474,8 +457,8 @@ export const Packages: React.FC = () => {
                       <span className="text-xs text-stone-500 block">One-time Joining Cost</span>
                     </div>
                     <div className="text-right">
-                      <span className="text-sm font-bold text-emerald-700 block">+ ₹3,000</span>
-                      <span className="text-[10px] text-stone-500">Shopping Wallet (100%)</span>
+                      <span className="text-sm font-bold text-emerald-700 block">₹3,000 Discount + ₹500/mo</span>
+                      <span className="text-[10px] text-stone-500">Two Separate Wallets Credited</span>
                     </div>
                   </div>
 
@@ -484,21 +467,21 @@ export const Packages: React.FC = () => {
                     <div className="flex items-start gap-2.5">
                       <ShoppingBag className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-stone-900">Products Received:</strong> ₹500 product delivered monthly for 6 months (₹3,000 total).
+                        <strong className="text-stone-900">Product Cash Wallet (₹500/mo × 6):</strong> ₹500 credited immediately + ₹500 monthly for 5 more months (₹3,000 total) to pick any products anytime!
                       </div>
                     </div>
 
                     <div className="flex items-start gap-2.5">
                       <Wallet className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-stone-900">Shopping Wallet:</strong> ₹3,000 (100%) credited upfront! Redeem up to 50% on future store orders.
+                        <strong className="text-stone-900">Separate Discount Wallet (₹3,000):</strong> 100% upfront into your separate Discount Wallet! Redeem up to 50% off per future store order.
                       </div>
                     </div>
 
                     <div className="flex items-start gap-2.5">
                       <TrendingUp className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                       <div>
-                        <strong className="text-stone-900">Higher Binary Matching:</strong> ₹400 per pair (₹100 higher than Plan A!). First pair 2:1 or 1:2, then 1:1.
+                        <strong className="text-stone-900">Higher Binary Matching:</strong> ₹400 per pair (₹100 higher than Plan A, matches across Plan A & Plan B legs). First pair 2:1 or 1:2, then 1:1.
                       </div>
                     </div>
 
@@ -602,7 +585,9 @@ export const Packages: React.FC = () => {
                         <div key={cb.id} className="border border-stone-200 rounded-xl p-5 space-y-3 bg-[#FAF7F2]">
                           <div className="flex items-center justify-between">
                             <span className="text-xs font-bold uppercase tracking-wider text-amber-700">
-                              {cb.plan_type.toUpperCase().replace('_', ' ')} REWARDS
+                              {cb.reward_target === 'product_wallet'
+                                ? `${cb.plan_type.toUpperCase().replace('_', ' ')} • MONTHLY PRODUCT WALLET`
+                                : `${cb.plan_type.toUpperCase().replace('_', ' ')} • REFERRAL CASHBACK`}
                             </span>
                             <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                               cb.status === 'completed' ? 'bg-stone-200 text-stone-800' : 'bg-emerald-100 text-emerald-800'
@@ -614,7 +599,9 @@ export const Packages: React.FC = () => {
                           <div className="flex items-baseline justify-between">
                             <span className="text-2xl font-black text-[#251117]">₹{cb.monthly_amount.toLocaleString('en-IN')}<span className="text-xs font-normal text-stone-500"> / month</span></span>
                             <span className="text-xs text-stone-500 font-medium">
-                              Direct Referrals: <strong>{cb.direct_referrals_count}</strong>
+                              {cb.reward_target === 'product_wallet'
+                                ? 'Product Cash Wallet Credit'
+                                : <>Direct Referrals: <strong>{cb.direct_referrals_count}</strong></>}
                             </span>
                           </div>
 
@@ -686,9 +673,16 @@ export const Packages: React.FC = () => {
 
                           <div className="text-left sm:text-right">
                             {order.status === 'approved' ? (
-                              <p className="text-emerald-700 font-bold">
-                                Wallet Credited: ₹{order.purchase_wallet_credited.toLocaleString('en-IN')}
-                              </p>
+                              <div className="space-y-0.5">
+                                {order.cash_wallet_credited > 0 && (
+                                  <p className="text-emerald-700 font-bold">
+                                    Cash Product Wallet: +₹{order.cash_wallet_credited.toLocaleString('en-IN')}
+                                  </p>
+                                )}
+                                <p className="text-amber-700 font-bold">
+                                  Discount Wallet: +₹{order.purchase_wallet_credited.toLocaleString('en-IN')}
+                                </p>
+                              </div>
                             ) : order.status === 'pending' ? (
                               <p className="text-amber-700">Verification in progress by Admin</p>
                             ) : (
@@ -724,7 +718,10 @@ export const Packages: React.FC = () => {
                 </span>
                 <h3 className="text-2xl font-black text-[#251117]">Subscribe to {selectedPlan === 'plan_a' ? 'Plan A' : 'Plan B'}</h3>
                 <p className="text-xs text-stone-500">
-                  Amount: <strong className="text-stone-900 font-bold text-sm">₹3,000.00</strong> • Instant Shopping Wallet: <strong className="text-emerald-700 font-bold">{selectedPlan === 'plan_a' ? '₹1,500' : '₹3,000'}</strong>
+                  Amount: <strong className="text-stone-900 font-bold text-sm">₹3,000.00</strong> •{' '}
+                  {selectedPlan === 'plan_a'
+                    ? <>Credits <strong className="text-emerald-700 font-bold">₹3,000 Product Wallet</strong> + <strong className="text-amber-700 font-bold">₹1,500 Discount Wallet</strong></>
+                    : <>Credits <strong className="text-emerald-700 font-bold">₹500/mo × 6 Product Wallet</strong> + <strong className="text-amber-700 font-bold">₹3,000 Discount Wallet</strong></>}
                 </p>
               </div>
 
@@ -809,79 +806,9 @@ export const Packages: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 3. Shipping Details */}
-                <div className="space-y-3 border-t border-stone-200 pt-4">
-                  <h4 className="text-xs font-bold text-stone-900 uppercase tracking-wider">
-                    Product Delivery Address
-                  </h4>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-bold text-stone-700 mb-0.5">Full Name</label>
-                      <input
-                        type="text"
-                        value={shippingName}
-                        onChange={(e) => setShippingName(e.target.value)}
-                        required
-                        className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-stone-700 mb-0.5">Phone Number</label>
-                      <input
-                        type="tel"
-                        value={shippingPhone}
-                        onChange={(e) => setShippingPhone(e.target.value)}
-                        required
-                        className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-stone-700 mb-0.5">Delivery Address</label>
-                    <textarea
-                      rows={2}
-                      value={shippingAddress}
-                      onChange={(e) => setShippingAddress(e.target.value)}
-                      required
-                      placeholder="House/Flat No, Street, Landmark"
-                      className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <div>
-                      <label className="block text-[11px] font-bold text-stone-700 mb-0.5">City</label>
-                      <input
-                        type="text"
-                        value={shippingCity}
-                        onChange={(e) => setShippingCity(e.target.value)}
-                        required
-                        className="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-stone-700 mb-0.5">State</label>
-                      <input
-                        type="text"
-                        value={shippingState}
-                        onChange={(e) => setShippingState(e.target.value)}
-                        required
-                        className="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-stone-700 mb-0.5">PIN Code</label>
-                      <input
-                        type="text"
-                        value={shippingZip}
-                        onChange={(e) => setShippingZip(e.target.value)}
-                        required
-                        className="w-full px-2.5 py-2 rounded-xl border border-stone-300 text-xs focus:ring-2 focus:ring-amber-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
+                {/* Info note explaining flexible product selection after approval */}
+                <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 text-[11px] text-emerald-800 leading-relaxed">
+                  <strong>No need to pick products now!</strong> Once approved by Admin, your wallet credits are unlocked immediately. You can browse the Shop anytime, pick products you want (even above ₹3,000 by paying only the balance), and enter your delivery address at checkout.
                 </div>
 
                 {/* Submit Button */}

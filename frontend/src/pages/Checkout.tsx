@@ -63,13 +63,25 @@ export const Checkout: React.FC = () => {
   const [phone, setPhone] = useState(user?.phone_number || '');
   const [upiTransId, setUpiTransId] = useState('');
   const [upiPayerVpa, setUpiPayerVpa] = useState('');
-  const [usePurchaseWallet, setUsePurchaseWallet] = useState(false);
+  const [walletMode, setWalletMode] = useState<'none' | 'cash_wallet' | 'discount_wallet'>('none');
 
-  // Purchase Wallet Calculations (Redeem up to 50% discount)
-  const purchaseWalletBalance = user?.purchase_wallet_balance || 0;
-  const maxWalletDiscount = Math.min(purchaseWalletBalance, totalAmount * 0.50);
-  const currentWalletDiscount = usePurchaseWallet ? maxWalletDiscount : 0;
-  const finalPayableAmount = Math.max(0, totalAmount - currentWalletDiscount);
+  // Separate Wallet Calculations (never mixed in the same order):
+  // 1) Cash Product Wallet: 100% redeemable against products; any excess paid via UPI
+  // 2) Discount Wallet: Strictly max 50% of cart value
+  const cashWalletBalance = user?.cash_purchase_wallet_balance || 0;
+  const discountWalletBalance = user?.purchase_wallet_balance || 0;
+
+  const maxCashWalletApplied = Math.round(Math.min(cashWalletBalance, totalAmount) * 100) / 100;
+  const maxDiscountWalletApplied = Math.round(Math.min(discountWalletBalance, totalAmount * 0.50) * 100) / 100;
+
+  const currentWalletDiscount =
+    walletMode === 'cash_wallet'
+      ? maxCashWalletApplied
+      : walletMode === 'discount_wallet'
+      ? maxDiscountWalletApplied
+      : 0;
+
+  const finalPayableAmount = Math.round(Math.max(0, totalAmount - currentWalletDiscount) * 100) / 100;
 
   // Fetch backend payment configuration on mount
   useEffect(() => {
@@ -158,7 +170,7 @@ export const Checkout: React.FC = () => {
         shipping_state: stateName.trim(),
         shipping_zip: zipCode.trim(),
         shipping_phone: phone.trim(),
-        use_purchase_wallet: usePurchaseWallet,
+        wallet_type: walletMode,
       };
 
       const orderResponse = await fetch(`${API_BASE_URL}/orders`, {
@@ -179,7 +191,38 @@ export const Checkout: React.FC = () => {
       const orderId = orderData.id;
       const payableAmount = orderData.net_payable_amount ?? orderData.total_amount;
 
-      // 2. Prepare Order state & save to localStorage for reload resilience
+      // Clear cart as stock is now reserved
+      clearCart();
+
+      // If 100% covered by Cash Product Wallet (₹0.00 UPI payable), confirm immediately!
+      if (payableAmount <= 0) {
+        const walletTransId = `WALLET-FULL-#${orderId}`;
+        await fetch(`${API_BASE_URL}/orders/${orderId}/checkout`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            payment_method: 'cash_wallet',
+            upi_trans_id: walletTransId,
+            shipping_name: fullName.trim() || undefined,
+          }),
+        });
+        localStorage.removeItem('buyway_active_order');
+        setLastPlacedOrder({
+          id: orderId,
+          amount: 0,
+          sw: orderData.total_sw,
+          upi_trans_id: walletTransId,
+        });
+        await refreshUser();
+        setCheckoutStep('success');
+        confetti({ particleCount: 150, spread: 80, origin: { y: 0.6 } });
+        return;
+      }
+
+      // Prepare Order state & save to localStorage for reload resilience
       const pendingOrderObj: ActiveOrderInfo = {
         id: orderId,
         amount: payableAmount,
@@ -191,14 +234,12 @@ export const Checkout: React.FC = () => {
       };
       setActiveOrder(pendingOrderObj);
       localStorage.setItem('buyway_active_order', JSON.stringify(pendingOrderObj));
+      await refreshUser();
 
-      // 3. Clear cart as stock is now reserved
-      clearCart();
-
-      // 4. Advance UI step to awaiting payment confirmation
+      // Advance UI step to awaiting payment confirmation
       setCheckoutStep('awaiting_payment');
 
-      // 5. If mobile UPI requested, trigger deep link
+      // If mobile UPI requested, trigger deep link for remaining balance
       if (launchUpiApp) {
         const link = getUpiDeepLink(orderId, payableAmount);
         window.location.href = link;
@@ -285,6 +326,7 @@ export const Checkout: React.FC = () => {
           Authorization: `Bearer ${token}`
         }
       });
+      await refreshUser();
     } catch (err) {
       console.warn('Could not cancel on server:', err);
     } finally {
@@ -772,8 +814,12 @@ export const Checkout: React.FC = () => {
                     ) : (
                       <>
                         <Smartphone size={18} />
-                        <span>Pay ₹{totalAmount.toFixed(2)} on Mobile (GPay / PhonePe)</span>
-                        <ExternalLink size={13} />
+                        <span>
+                          {finalPayableAmount <= 0
+                            ? 'Confirm Order (Paid 100% by Product Wallet)'
+                            : `Pay ₹${finalPayableAmount.toFixed(2)} on Mobile (GPay / PhonePe)`}
+                        </span>
+                        {finalPayableAmount > 0 && <ExternalLink size={13} />}
                       </>
                     )}
                   </button>
@@ -833,35 +879,90 @@ export const Checkout: React.FC = () => {
               </span>
             </div>
 
-            {/* Purchase Wallet Redemption (Up to 50% discount) */}
-            {purchaseWalletBalance > 0 && (
-              <div className="bg-emerald-950/40 border border-emerald-500/30 rounded-xl p-3 space-y-2">
-                <label className="flex items-start gap-2.5 cursor-pointer">
+            {/* Mutually Exclusive Separate Wallet Modes */}
+            {(cashWalletBalance > 0 || discountWalletBalance > 0) && (
+              <div className="space-y-2 border-t border-slate-850 pt-3">
+                <span className="text-[10px] uppercase tracking-wider font-bold text-slate-400 block">
+                  Select Wallet Redemption (Separate Purchases)
+                </span>
+
+                {/* Option 0: Full UPI */}
+                <label className={`flex items-center gap-2.5 p-2.5 rounded-xl border cursor-pointer transition ${
+                  walletMode === 'none' ? 'bg-slate-800/80 border-slate-600' : 'bg-slate-950/60 border-slate-800 hover:border-slate-700'
+                }`}>
                   <input
-                    type="checkbox"
-                    checked={usePurchaseWallet}
-                    onChange={(e) => setUsePurchaseWallet(e.target.checked)}
-                    className="mt-0.5 rounded text-emerald-500 focus:ring-emerald-500 cursor-pointer"
+                    type="radio"
+                    name="walletMode"
+                    checked={walletMode === 'none'}
+                    onChange={() => setWalletMode('none')}
+                    className="text-amber-500 cursor-pointer"
                   />
-                  <div className="text-xs">
-                    <span className="font-bold text-emerald-400 block">Use Purchase Wallet</span>
-                    <span className="text-[11px] text-slate-300 block">
-                      Balance: ₹{purchaseWalletBalance.toFixed(2)} (Save up to 50%: -₹{maxWalletDiscount.toFixed(2)})
-                    </span>
+                  <div className="text-xs flex-1">
+                    <span className="font-bold text-slate-200 block">Full UPI Payment (No Wallet)</span>
+                    <span className="text-[10px] text-slate-400">Pay ₹{totalAmount.toFixed(2)} via UPI</span>
                   </div>
                 </label>
+
+                {/* Option 1: Cash Product Wallet (100% redeemable; pay extra cash/UPI if cart > wallet) */}
+                {cashWalletBalance > 0 && (
+                  <label className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition ${
+                    walletMode === 'cash_wallet' ? 'bg-emerald-950/50 border-emerald-500/60' : 'bg-slate-950/60 border-slate-800 hover:border-emerald-500/30'
+                  }`}>
+                    <input
+                      type="radio"
+                      name="walletMode"
+                      checked={walletMode === 'cash_wallet'}
+                      onChange={() => setWalletMode('cash_wallet')}
+                      className="mt-0.5 text-emerald-500 cursor-pointer"
+                    />
+                    <div className="text-xs flex-1">
+                      <span className="font-bold text-emerald-400 block">Use Product Cash Wallet (100% Redeem)</span>
+                      <span className="text-[10.5px] text-slate-300 block">
+                        Balance: ₹{cashWalletBalance.toFixed(2)} • Covers <strong>-₹{maxCashWalletApplied.toFixed(2)}</strong>
+                      </span>
+                      {totalAmount > cashWalletBalance && (
+                        <span className="text-[10px] text-amber-300 block mt-0.5">
+                          Pay remaining ₹{(totalAmount - cashWalletBalance).toFixed(2)} via UPI
+                        </span>
+                      )}
+                    </div>
+                  </label>
+                )}
+
+                {/* Option 2: Separate Discount Wallet (Max 50% off order total) */}
+                {discountWalletBalance > 0 && (
+                  <label className={`flex items-start gap-2.5 p-2.5 rounded-xl border cursor-pointer transition ${
+                    walletMode === 'discount_wallet' ? 'bg-amber-950/40 border-amber-500/60' : 'bg-slate-950/60 border-slate-800 hover:border-amber-500/30'
+                  }`}>
+                    <input
+                      type="radio"
+                      name="walletMode"
+                      checked={walletMode === 'discount_wallet'}
+                      onChange={() => setWalletMode('discount_wallet')}
+                      className="mt-0.5 text-amber-500 cursor-pointer"
+                    />
+                    <div className="text-xs flex-1">
+                      <span className="font-bold text-amber-400 block">Use Discount Wallet (50% Max Off)</span>
+                      <span className="text-[10.5px] text-slate-300 block">
+                        Balance: ₹{discountWalletBalance.toFixed(2)} • Max 50% Discount: <strong>-₹{maxDiscountWalletApplied.toFixed(2)}</strong>
+                      </span>
+                    </div>
+                  </label>
+                )}
               </div>
             )}
 
             {currentWalletDiscount > 0 && (
               <div className="flex justify-between items-center text-xs text-emerald-400 font-semibold border-t border-slate-850 pt-2">
-                <span>Wallet Discount (50% max):</span>
+                <span>
+                  {walletMode === 'cash_wallet' ? 'Product Cash Wallet Applied:' : 'Discount Wallet (50% max):'}
+                </span>
                 <span className="font-mono">- ₹{currentWalletDiscount.toFixed(2)}</span>
               </div>
             )}
 
             <div className="border-t border-slate-850 pt-4 flex justify-between items-baseline">
-              <span className="text-slate-200 font-bold">Payable Amount:</span>
+              <span className="text-slate-200 font-bold">Payable via UPI:</span>
               <span className="text-2xl font-black text-slate-100 font-mono">₹{finalPayableAmount.toFixed(2)}</span>
             </div>
 
@@ -882,7 +983,7 @@ export const Checkout: React.FC = () => {
               ) : (
                 <>
                   <ShieldCheck size={16} />
-                  Proceed to Pay via UPI
+                  {finalPayableAmount <= 0 ? 'Confirm 100% Wallet Order' : `Proceed to Pay ₹${finalPayableAmount.toFixed(2)} via UPI`}
                 </>
               )}
             </button>

@@ -159,6 +159,9 @@ interface OrderListItem {
   user_id: number;
   total_amount: number;
   total_sw: number;
+  wallet_type_used?: string | null;
+  wallet_discount?: number;
+  net_payable_amount?: number | null;
   status: 'pending' | 'completed' | 'cancelled' | string;
   payment_method?: string;
   upi_trans_id?: string;
@@ -261,6 +264,7 @@ interface PackageOrderItem {
   upi_trans_id?: string;
   upi_payer_vpa?: string;
   payment_proof_url?: string;
+  cash_wallet_credited: number;
   purchase_wallet_credited: number;
   shipping_name?: string;
   shipping_address?: string;
@@ -283,6 +287,7 @@ interface MonthlyCashbackItem {
   total_months: number;
   months_paid: number;
   status: string;
+  reward_target?: 'cash' | 'product_wallet';
   direct_referrals_count: number;
   last_payout_at?: string | null;
   next_payout_at?: string | null;
@@ -1030,7 +1035,7 @@ export const AdminPanel: React.FC = () => {
         throw new Error(data.detail || 'Failed to approve package subscription.');
       }
       const data = await res.json();
-      triggerSuccess(`Package Order #${orderId} (${data.plan_type.toUpperCase().replace('_', ' ')}) approved! Purchase wallet credited ₹${data.purchase_wallet_credited.toLocaleString('en-IN')}.`);
+      triggerSuccess(`Package Order #${orderId} (${data.plan_type.toUpperCase().replace('_', ' ')}) approved! Cash Wallet: +₹${(data.cash_wallet_credited || 0).toLocaleString('en-IN')}, Discount Wallet: +₹${data.purchase_wallet_credited.toLocaleString('en-IN')}.`);
       await Promise.all([fetchPackageOrders(), fetchMonthlyCashbacks(), fetchUsers(), fetchCommissions(), fetchStats()]);
     } catch (err: any) {
       triggerError(err.message || 'Package approval failed.');
@@ -2883,6 +2888,16 @@ export const AdminPanel: React.FC = () => {
                               <div className="font-mono font-black text-slate-100 text-sm">
                                 ₹{o.total_amount.toFixed(2)}
                               </div>
+                              {(o.wallet_discount || 0) > 0 && (
+                                <div className="text-[10px] font-mono text-emerald-400 mt-0.5 space-y-0.5">
+                                  <div>
+                                    {o.wallet_type_used === 'cash_wallet' ? 'Cash Wallet' : 'Discount Wallet'}: -₹{(o.wallet_discount || 0).toFixed(2)}
+                                  </div>
+                                  <div className="text-amber-300 font-bold">
+                                    Net UPI Paid: ₹{(o.net_payable_amount ?? Math.max(0, o.total_amount - (o.wallet_discount || 0))).toFixed(2)}
+                                  </div>
+                                </div>
+                              )}
                               <div className="text-[10px] text-slate-400 space-y-1.5 mt-1 max-w-[220px]">
                                 {o.items.map((item, idx) => (
                                   <div key={idx} className="space-y-0.5">
@@ -4165,8 +4180,11 @@ export const AdminPanel: React.FC = () => {
                                 {order.plan_type.toUpperCase().replace('_', ' ')}
                               </span>
                               <span className="font-mono font-black text-slate-100 text-sm">₹{order.tier_amount.toLocaleString('en-IN')}</span>
-                              <span className="text-[10px] text-slate-400 block">
-                                Wallet Credit: ₹{order.plan_type === 'plan_a' ? '1,500' : '3,000'}
+                              <span className="text-[10px] text-emerald-400 block">
+                                Cash Wallet: {order.plan_type === 'plan_a' ? '₹3,000' : '₹500/mo × 6'}
+                              </span>
+                              <span className="text-[10px] text-amber-400 block">
+                                Discount Wallet: ₹{order.plan_type === 'plan_a' ? '1,500' : '3,000'}
                               </span>
                             </td>
 
@@ -4248,9 +4266,16 @@ export const AdminPanel: React.FC = () => {
                                   </button>
                                 </div>
                               ) : order.status === 'approved' ? (
-                                <span className="text-[11px] text-emerald-400 font-bold">
-                                  Credited ₹{order.purchase_wallet_credited.toLocaleString('en-IN')}
-                                </span>
+                                <div className="space-y-0.5 text-[10.5px]">
+                                  {order.cash_wallet_credited > 0 && (
+                                    <span className="text-emerald-400 font-bold block">
+                                      Cash: +₹{order.cash_wallet_credited.toLocaleString('en-IN')}
+                                    </span>
+                                  )}
+                                  <span className="text-amber-400 font-bold block">
+                                    Disc: +₹{order.purchase_wallet_credited.toLocaleString('en-IN')}
+                                  </span>
+                                </div>
                               ) : (
                                 <span className="text-[11px] text-rose-400">Rejected</span>
                               )}
@@ -4305,11 +4330,16 @@ export const AdminPanel: React.FC = () => {
                             <td className="py-3 px-3 font-mono font-bold text-amber-400">#{cb.id}</td>
                             <td className="py-3 px-3 font-bold text-slate-200">@{cb.user_username || `user_${cb.user_id}`}</td>
                             <td className="py-3 px-3">
-                              <span className="uppercase text-[10px] font-bold text-slate-300">
+                              <span className="uppercase text-[10px] font-bold text-slate-300 block">
                                 {cb.plan_type.toUpperCase().replace('_', ' ')}
                               </span>
+                              <span className={`text-[9.5px] font-bold ${cb.reward_target === 'product_wallet' ? 'text-amber-400' : 'text-emerald-400'}`}>
+                                {cb.reward_target === 'product_wallet' ? 'Product Wallet Credit' : 'Referral Cashback'}
+                              </span>
                             </td>
-                            <td className="py-3 px-3 font-bold text-amber-300">{cb.direct_referrals_count} Directs</td>
+                            <td className="py-3 px-3 font-bold text-amber-300">
+                              {cb.reward_target === 'product_wallet' ? 'N/A (Monthly Stock)' : `${cb.direct_referrals_count} Directs`}
+                            </td>
                             <td className="py-3 px-3 font-mono font-black text-emerald-400">₹{cb.monthly_amount.toFixed(2)}/mo</td>
                             <td className="py-3 px-3 font-mono text-slate-300">
                               {cb.months_paid} / {cb.total_months} months

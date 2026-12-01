@@ -947,13 +947,21 @@ export const Dashboard: React.FC = () => {
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 text-xs">
-          <div className="bg-slate-950/60 p-3 rounded-lg border border-slate-800">
-            <span className="text-slate-400 text-[10px] uppercase font-bold block">Purchase / Shopping Wallet</span>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-4 text-xs">
+          <div className="bg-slate-950/60 p-3 rounded-lg border border-emerald-500/20">
+            <span className="text-slate-400 text-[10px] uppercase font-bold block">Cash Product Wallet</span>
             <span className="text-lg font-black text-emerald-400 font-mono mt-1 block">
+              ₹{(user.cash_purchase_wallet_balance || 0).toFixed(2)}
+            </span>
+            <span className="text-[10px] text-slate-500">100% shop product value</span>
+          </div>
+
+          <div className="bg-slate-950/60 p-3 rounded-lg border border-amber-500/20">
+            <span className="text-slate-400 text-[10px] uppercase font-bold block">Discount Wallet</span>
+            <span className="text-lg font-black text-amber-400 font-mono mt-1 block">
               ₹{(user.purchase_wallet_balance || 0).toFixed(2)}
             </span>
-            <span className="text-[10px] text-slate-500">Redeem up to 50% on shop</span>
+            <span className="text-[10px] text-slate-500">50% max off (separate order)</span>
           </div>
 
           <div className="bg-slate-950/60 p-3 rounded-lg border border-slate-800">
@@ -976,7 +984,7 @@ export const Dashboard: React.FC = () => {
             </span>
           </div>
 
-          <div className="bg-slate-950/60 p-3 rounded-lg border border-slate-800">
+          <div className="bg-slate-950/60 p-3 rounded-lg border border-slate-800 col-span-2 sm:col-span-1">
             <span className="text-slate-400 text-[10px] uppercase font-bold block">Pair Rate & Ceiling</span>
             <span className="text-lg font-black text-slate-100 font-mono mt-1 block">
               {user.package_plan === 'plan_b' ? '₹400 / pair' : '₹300 / pair'}

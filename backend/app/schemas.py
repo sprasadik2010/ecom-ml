@@ -84,6 +84,7 @@ class UserResponse(UserBase):
     package_plan: Optional[str] = None
     package_tier: float = 0.0
     package_status: str = "none"
+    cash_purchase_wallet_balance: float = 0.0
     purchase_wallet_balance: float = 0.0
     package_earnings_total: float = 0.0
     package_left_count: int = 0
@@ -322,7 +323,8 @@ class CartItemCreate(BaseModel):
 
 class OrderCreate(BaseModel):
     items: List[CartItemCreate]
-    use_purchase_wallet: Optional[bool] = False # Deduct up to 50% from purchase_wallet_balance
+    wallet_type: Optional[str] = None # 'cash_wallet', 'discount_wallet', or 'none'/None
+    use_purchase_wallet: Optional[bool] = False # Legacy fallback -> 'discount_wallet'
     shipping_name: Optional[str] = None
     shipping_address: Optional[str] = None
     shipping_city: Optional[str] = None
@@ -367,6 +369,7 @@ class OrderResponse(BaseModel):
     user_id: int
     total_amount: float
     total_sw: int
+    wallet_type_used: Optional[str] = None
     wallet_discount: float = 0.0
     net_payable_amount: Optional[float] = None
     status: str
@@ -607,6 +610,7 @@ class PackageOrderResponse(BaseModel):
     upi_trans_id: Optional[str] = None
     upi_payer_vpa: Optional[str] = None
     payment_proof_url: Optional[str] = None
+    cash_wallet_credited: float = 0.0
     purchase_wallet_credited: float = 0.0
     shipping_name: Optional[str] = None
     shipping_address: Optional[str] = None
@@ -632,6 +636,7 @@ class MonthlyCashbackResponse(BaseModel):
     total_months: int
     months_paid: int
     status: str
+    reward_target: str = "cash"
     direct_referrals_count: int
     last_payout_at: Optional[datetime] = None
     next_payout_at: Optional[datetime] = None

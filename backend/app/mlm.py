@@ -469,7 +469,7 @@ def process_pending_monthly_rewards(db: Session) -> dict:
         total_disbursed += reward.monthly_amount
         logger.info(f"Processed Month {reward.months_paid} royalty for {user.username}: ₹{reward.monthly_amount}")
 
-    # Process scheduled monthly direct referral cashbacks (Plan A & Plan B)
+    # Process scheduled monthly direct referral cashbacks & Plan B product wallet credits
     active_cashbacks = db.query(MonthlyCashback).filter(
         MonthlyCashback.status == "active",
         MonthlyCashback.next_payout_at <= now,
@@ -484,16 +484,24 @@ def process_pending_monthly_rewards(db: Session) -> dict:
         cb.months_paid += 1
         cb.last_payout_at = now
 
-        user.wallet_balance = (user.wallet_balance or 0.0) + cb.monthly_amount
-        db.add(user)
+        target_kind = getattr(cb, "reward_target", "cash") or "cash"
+        if target_kind == "product_wallet":
+            user.cash_purchase_wallet_balance = (user.cash_purchase_wallet_balance or 0.0) + cb.monthly_amount
+            db.add(user)
+            logger.info(f"Credited Month {cb.months_paid}/{cb.total_months} Plan B Product Cash Wallet ₹{cb.monthly_amount} for {user.username}")
+        else:
+            user.wallet_balance = (user.wallet_balance or 0.0) + cb.monthly_amount
+            db.add(user)
 
-        comm = Commission(
-            user_id=user.id,
-            amount=cb.monthly_amount,
-            type="monthly_package_cashback",
-            description=f"Direct Referral Cashback ({cb.plan_type.upper().replace('_', ' ')}) - Month {cb.months_paid} of {cb.total_months} (₹{cb.monthly_amount:,.2f})"
-        )
-        db.add(comm)
+            comm = Commission(
+                user_id=user.id,
+                amount=cb.monthly_amount,
+                type="monthly_package_cashback",
+                description=f"Direct Referral Cashback ({cb.plan_type.upper().replace('_', ' ')}) - Month {cb.months_paid} of {cb.total_months} (₹{cb.monthly_amount:,.2f})"
+            )
+            db.add(comm)
+            logger.info(f"Processed Month {cb.months_paid} cashback for {user.username}: ₹{cb.monthly_amount}")
+            total_disbursed += cb.monthly_amount
 
         if cb.months_paid >= cb.total_months:
             cb.status = "completed"
@@ -503,8 +511,6 @@ def process_pending_monthly_rewards(db: Session) -> dict:
 
         db.add(cb)
         processed_count += 1
-        total_disbursed += cb.monthly_amount
-        logger.info(f"Processed Month {cb.months_paid} cashback for {user.username}: ₹{cb.monthly_amount}")
         
     db.commit()
     return {
@@ -545,10 +551,11 @@ def check_and_update_direct_cashback(db: Session, sponsor: User):
     if target_amount <= 0.0:
         return
 
-    # Look for existing active cashback schedule
+    # Look for existing active cashback schedule (only cash referral rewards, never product_wallet credits)
     cashback = db.query(MonthlyCashback).filter(
         MonthlyCashback.user_id == sponsor.id,
-        MonthlyCashback.status == "active"
+        MonthlyCashback.status == "active",
+        MonthlyCashback.reward_target == "cash"
     ).first()
 
     now = datetime.datetime.utcnow()
@@ -560,6 +567,7 @@ def check_and_update_direct_cashback(db: Session, sponsor: User):
             total_months=15,
             months_paid=0,
             status="active",
+            reward_target="cash",
             direct_referrals_count=count,
             created_at=now,
             next_payout_at=now + datetime.timedelta(days=30)

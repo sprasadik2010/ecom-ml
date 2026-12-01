@@ -49,6 +49,7 @@ export interface User {
   package_plan?: string | null;
   package_tier?: number;
   package_status?: string;
+  cash_purchase_wallet_balance?: number;
   purchase_wallet_balance?: number;
   package_earnings_total?: number;
   package_left_count?: number;
@@ -70,6 +71,7 @@ export interface PackageOrder {
   upi_trans_id?: string;
   upi_payer_vpa?: string;
   payment_proof_url?: string;
+  cash_wallet_credited: number;
   purchase_wallet_credited: number;
   shipping_name?: string;
   shipping_address?: string;
@@ -92,6 +94,7 @@ export interface MonthlyCashback {
   total_months: number;
   months_paid: number;
   status: 'active' | 'completed' | 'paused';
+  reward_target?: 'cash' | 'product_wallet';
   direct_referrals_count: number;
   last_payout_at?: string | null;
   next_payout_at?: string | null;

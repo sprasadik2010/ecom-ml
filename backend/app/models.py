@@ -38,7 +38,8 @@ class User(Base):
     package_plan = Column(String, nullable=True) # 'plan_a', 'plan_b'
     package_tier = Column(Float, default=0.0)    # e.g. 3000.0
     package_status = Column(String, default="none") # 'none', 'active', 'capped'
-    purchase_wallet_balance = Column(Float, default=0.0) # Shopping wallet (credits from joining, 50% discount on shop)
+    cash_purchase_wallet_balance = Column(Float, default=0.0) # Package Product Cash Wallet (100% redeemable for package product choices)
+    purchase_wallet_balance = Column(Float, default=0.0) # Separate Discount Wallet (max 50% discount per order)
     package_earnings_total = Column(Float, default=0.0)  # Total earnings tracked toward 2X (₹6,000) or ₹10,000 cap
     package_left_count = Column(Integer, default=0)      # Package downlines on left leg
     package_right_count = Column(Integer, default=0)     # Package downlines on right leg
@@ -224,8 +225,9 @@ class Order(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     total_amount = Column(Float, nullable=False)
     total_sw = Column(Integer, nullable=False)
-    wallet_discount = Column(Float, default=0.0) # Up to 50% discount redeemed from purchase_wallet_balance
-    net_payable_amount = Column(Float, nullable=True) # Cash/UPI amount payable after wallet discount
+    wallet_type_used = Column(String, nullable=True) # 'cash_wallet', 'discount_wallet', or None
+    wallet_discount = Column(Float, default=0.0) # Amount deducted from selected wallet
+    net_payable_amount = Column(Float, nullable=True) # Remaining Cash/UPI payable after wallet deduction
     status = Column(String, default="pending") # 'pending', 'completed', 'cancelled'
     
     # Payment & UPI Details
@@ -355,8 +357,9 @@ class PackageOrder(Base):
     upi_payer_vpa = Column(String, nullable=True)
     payment_proof_url = Column(String, nullable=True)
     
-    # Wallet credit
-    purchase_wallet_credited = Column(Float, default=0.0)
+    # Wallet credits
+    cash_wallet_credited = Column(Float, default=0.0)     # Product Cash Wallet credited (100% redeemable)
+    purchase_wallet_credited = Column(Float, default=0.0) # Discount Wallet credited (50% redeemable)
 
     # Shipping Details (Plan A instant delivery or Plan B monthly dispatch)
     shipping_name = Column(String, nullable=True)
@@ -389,10 +392,11 @@ class MonthlyCashback(Base):
     user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
     package_order_id = Column(Integer, ForeignKey("package_orders.id"), nullable=True)
     plan_type = Column(String, nullable=False) # 'plan_a' or 'plan_b'
-    monthly_amount = Column(Float, default=200.0, nullable=False) # 200.0 or 400.0
+    monthly_amount = Column(Float, default=200.0, nullable=False) # 200.0 / 400.0 cashback or 500.0 product wallet
     total_months = Column(Integer, default=15, nullable=False)
     months_paid = Column(Integer, default=0, nullable=False)
     status = Column(String, default="active", nullable=False) # 'active', 'completed', 'paused'
+    reward_target = Column(String, default="cash", nullable=False) # 'cash' (withdrawable) or 'product_wallet' (Plan B monthly ₹500)
     direct_referrals_count = Column(Integer, default=0) # 3, 4, 5+
     last_payout_at = Column(DateTime, nullable=True)
     next_payout_at = Column(DateTime, nullable=True)
