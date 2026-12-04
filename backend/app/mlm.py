@@ -324,6 +324,28 @@ def evaluate_and_award_levels(db: Session):
 
 
 
+def apply_franchise_cap_and_credit(user: User, raw_amount: float) -> float:
+    """
+    Applies the Online Franchise 200% combined re-topup cap if the user holds an active or capped Franchise.
+    All income streams (Franchise ROI + Binary Matching + 5% Direct Referral) count toward the 200% limit.
+    Returns the actual payable amount (trimmed if hitting 200% cap, or 0.0 if already capped).
+    If user does NOT have an Online Franchise (franchise_status == 'none'), returns raw_amount unchanged.
+    """
+    if raw_amount <= 0:
+        return 0.0
+    if user.franchise_status == "capped":
+        return 0.0
+    if user.franchise_status == "active" and (user.franchise_cap_limit or 0.0) > 0:
+        room = max(0.0, float(user.franchise_cap_limit) - float(user.franchise_earnings_total or 0.0))
+        payable = round(min(raw_amount, room), 2)
+        user.franchise_earnings_total = round(float(user.franchise_earnings_total or 0.0) + payable, 2)
+        if user.franchise_earnings_total >= float(user.franchise_cap_limit):
+            user.franchise_status = "capped"
+            logger.info(f"User @{user.username} reached 200% Online Franchise Cap (₹{user.franchise_cap_limit:,.2f}). Re-topup required.")
+        return payable
+    return raw_amount
+
+
 def check_and_award_commissions(db: Session, buyer: User, order_sw: float):
     """
     Executes the complete commission and rank progression pipeline on order checkout:
@@ -363,25 +385,28 @@ def check_and_award_commissions(db: Session, buyer: User, order_sw: float):
                 sponsor_pool = gross_commission * 0.08
                 net_commission = gross_commission * 0.90
                 
-                # Credit 90% net matching income to user
-                parent.wallet_balance = (parent.wallet_balance or 0.0) + net_commission
-                
-                # Deduct matched sales points from unmatched legs
+                # Apply Online Franchise 200% combined income cap if parent holds a Franchise
+                capped_net = apply_franchise_cap_and_credit(parent, net_commission)
+
+                # Always deduct matched sales points from unmatched legs & accumulate matched SW
                 parent.left_leg_sw = unmatched_left - matchable_sw
                 parent.right_leg_sw = unmatched_right - matchable_sw
-                
-                # Increment cumulative matched sales points
                 parent.total_matched_sw = (parent.total_matched_sw or 0.0) + matchable_sw
-                db.add(parent)
-                
-                commission_record = Commission(
-                    user_id=parent.id,
-                    amount=net_commission,
-                    type="binary_matching",
-                    description=f"Team Match: {matchable_sw:g} SW paired @ ₹10 = ₹{gross_commission:,.2f} (Net ₹{net_commission:,.2f} after 10% deduction: 2% TDS + 8% 5-Level Sponsor Royalty)"
-                )
-                db.add(commission_record)
-                logger.info(f"Awarded ₹{net_commission:,.2f} net matching commission to {parent.username} (Gross: ₹{gross_commission:,.2f}, 10% cut: 2% TDS ₹{tds_amount:,.2f} + 8% Sponsor ₹{sponsor_pool:,.2f}).")
+
+                if capped_net > 0:
+                    parent.wallet_balance = (parent.wallet_balance or 0.0) + capped_net
+                    db.add(parent)
+                    commission_record = Commission(
+                        user_id=parent.id,
+                        amount=capped_net,
+                        type="binary_matching",
+                        description=f"Team Match: {matchable_sw:g} SW paired @ ₹10 = ₹{gross_commission:,.2f} (Net ₹{capped_net:,.2f} after 10% deduction: 2% TDS + 8% 5-Level Sponsor Royalty)"
+                    )
+                    db.add(commission_record)
+                    logger.info(f"Awarded ₹{capped_net:,.2f} net matching commission to {parent.username} (Gross: ₹{gross_commission:,.2f}, 10% cut: 2% TDS ₹{tds_amount:,.2f} + 8% Sponsor ₹{sponsor_pool:,.2f}).")
+                else:
+                    db.add(parent)
+                    logger.info(f"Parent {parent.username} matched {matchable_sw} SW but hit 200% Franchise cap; payout capped at ₹0 until re-topup.")
                 
                 # Distribute 8% across up to 5 levels of upline sponsors (L1: 4% Direct, L2-L5: 1% each)
                 sponsor_level = 1
@@ -394,18 +419,19 @@ def check_and_award_commissions(db: Session, buyer: User, order_sw: float):
                     if not sponsor.is_admin and sponsor.status == "active":
                         rate = 0.04 if sponsor_level == 1 else 0.01
                         rate_pct = "4%" if sponsor_level == 1 else "1%"
-                        sponsor_bonus = gross_commission * rate
-                        sponsor.wallet_balance = (sponsor.wallet_balance or 0.0) + sponsor_bonus
-                        db.add(sponsor)
-                        
-                        sponsor_comm = Commission(
-                            user_id=sponsor.id,
-                            amount=sponsor_bonus,
-                            type="sponsor_matching_bonus",
-                            description=f"Level {sponsor_level} Sponsor Match Bonus: {rate_pct} from @{parent.username}'s SW match (₹{gross_commission:,.2f}) = ₹{sponsor_bonus:,.2f}"
-                        )
-                        db.add(sponsor_comm)
-                        logger.info(f"Awarded Level {sponsor_level} Sponsor Match Bonus ₹{sponsor_bonus:,.2f} ({rate_pct}) to sponsor {sponsor.username} from downline {parent.username}.")
+                        sponsor_bonus = apply_franchise_cap_and_credit(sponsor, gross_commission * rate)
+                        if sponsor_bonus > 0:
+                            sponsor.wallet_balance = (sponsor.wallet_balance or 0.0) + sponsor_bonus
+                            db.add(sponsor)
+                            
+                            sponsor_comm = Commission(
+                                user_id=sponsor.id,
+                                amount=sponsor_bonus,
+                                type="sponsor_matching_bonus",
+                                description=f"Level {sponsor_level} Sponsor Match Bonus: {rate_pct} from @{parent.username}'s SW match (₹{gross_commission:,.2f}) = ₹{sponsor_bonus:,.2f}"
+                            )
+                            db.add(sponsor_comm)
+                            logger.info(f"Awarded Level {sponsor_level} Sponsor Match Bonus ₹{sponsor_bonus:,.2f} ({rate_pct}) to sponsor {sponsor.username} from downline {parent.username}.")
                     
                     curr_sponsor_id = sponsor.sponsor_id
                     sponsor_level += 1
@@ -489,6 +515,23 @@ def process_pending_monthly_rewards(db: Session) -> dict:
             user.cash_purchase_wallet_balance = (user.cash_purchase_wallet_balance or 0.0) + cb.monthly_amount
             db.add(user)
             logger.info(f"Credited Month {cb.months_paid}/{cb.total_months} Plan B Product Cash Wallet ₹{cb.monthly_amount} for {user.username}")
+        elif target_kind == "franchise_roi":
+            credited_roi = apply_franchise_cap_and_credit(user, cb.monthly_amount)
+            if credited_roi > 0:
+                user.wallet_balance = (user.wallet_balance or 0.0) + credited_roi
+                db.add(user)
+                comm = Commission(
+                    user_id=user.id,
+                    amount=credited_roi,
+                    type="franchise_monthly_roi",
+                    description=f"Online Franchise Monthly Return ({cb.plan_type.upper().replace('_', ' ')}) - Month {cb.months_paid} of {cb.total_months} (₹{credited_roi:,.2f})"
+                )
+                db.add(comm)
+                total_disbursed += credited_roi
+                logger.info(f"Processed Month {cb.months_paid} Franchise ROI for {user.username}: ₹{credited_roi}")
+            if user.franchise_status == "capped":
+                cb.status = "completed"
+                cb.next_payout_at = None
         else:
             user.wallet_balance = (user.wallet_balance or 0.0) + cb.monthly_amount
             db.add(user)

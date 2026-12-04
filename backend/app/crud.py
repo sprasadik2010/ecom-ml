@@ -10,7 +10,8 @@ from .mlm import (
     check_and_award_commissions, 
     get_user_qualified_nodes,
     propagate_package_volume_and_match,
-    check_and_update_direct_cashback
+    check_and_update_direct_cashback,
+    apply_franchise_cap_and_credit
 )
 from .config import settings
 
@@ -347,11 +348,25 @@ def get_all_rank_rewards(db: Session):
 
 
 # --- Package Subscription & Cashback CRUD ---
+FRANCHISE_TIER_DEFAULTS = {
+    "franchise_25k": 25000.0,
+    "franchise_50k": 50000.0,
+    "franchise_100k": 100000.0,
+}
+
+
+def is_franchise_plan(plan_type: str) -> bool:
+    p = (plan_type or "").lower().strip()
+    return p in ("franchise", "franchise_25k", "franchise_50k", "franchise_100k")
+
+
 def create_package_order(db: Session, user: User, data: PackageSubscribeRequest) -> PackageOrder:
+    plan = data.plan_type.lower().strip()
+    tier = FRANCHISE_TIER_DEFAULTS.get(plan, data.tier_amount or 3000.0)
     pkg_order = PackageOrder(
         user_id=user.id,
-        plan_type=data.plan_type.lower().strip(),
-        tier_amount=data.tier_amount or 3000.0,
+        plan_type=plan,
+        tier_amount=tier,
         status="pending",
         payment_method=data.payment_method or "upi_qr",
         upi_trans_id=data.upi_trans_id,
@@ -395,7 +410,84 @@ def approve_package_order(db: Session, package_order_id: int, admin_notes: Optio
     if not user:
         raise ValueError("User associated with package order not found.")
 
-    # Activate / Re-topup Package on user (reset cycle cap counter if previously capped)
+    sw_config = get_package_sw_config(db)
+
+    # --- Branch A: Online Franchise Package Approval (₹25k, ₹50k, ₹1L) ---
+    if is_franchise_plan(pkg_order.plan_type):
+        if user.franchise_status == "capped":
+            user.franchise_earnings_total = 0.0
+        tier_amt = float(pkg_order.tier_amount or 25000.0)
+        user.franchise_tier = tier_amt
+        user.franchise_cap_limit = round(tier_amt * 2.0, 2) # 200% Combined Re-topup Cap
+        user.franchise_status = "active"
+        user.franchise_joined_at = now
+        user.status = "active"
+        if not user.activated_at:
+            user.activated_at = now
+
+        # Binary SW points for Franchise (Admin-configurable, default 5% value @ ₹10/SW)
+        if pkg_order.plan_type == "franchise_25k":
+            sw_to_credit = sw_config["franchise_25k_sw"]
+        elif pkg_order.plan_type == "franchise_50k":
+            sw_to_credit = sw_config["franchise_50k_sw"]
+        elif pkg_order.plan_type == "franchise_100k":
+            sw_to_credit = sw_config["franchise_100k_sw"]
+        else:
+            sw_to_credit = round(tier_amt * 0.005, 2) # 5% binary equivalent
+
+        if sw_to_credit > 0:
+            user.personal_sw = (user.personal_sw or 0.0) + sw_to_credit
+            pkg_order.sw_credited = sw_to_credit
+
+        db.add(user)
+        db.add(pkg_order)
+        db.flush()
+
+        # Propagate 5% binary SW points up the tree
+        if sw_to_credit > 0:
+            check_and_award_commissions(db, user, sw_to_credit)
+
+        # 5% Direct Referral Commission strictly to the 1 direct sponsor ONLY
+        if user.sponsor and not user.sponsor.is_admin and user.sponsor.status == "active":
+            raw_direct_bonus = round(tier_amt * 0.05, 2)
+            direct_bonus = apply_franchise_cap_and_credit(user.sponsor, raw_direct_bonus)
+            if direct_bonus > 0:
+                user.sponsor.wallet_balance = round((user.sponsor.wallet_balance or 0.0) + direct_bonus, 2)
+                db.add(user.sponsor)
+                comm = Commission(
+                    user_id=user.sponsor.id,
+                    amount=direct_bonus,
+                    type="franchise_direct_referral",
+                    description=f"Online Franchise Direct Referral (5%): ₹{direct_bonus:,.2f} from @{user.username}'s ₹{tier_amt:,.0f} Franchise"
+                )
+                db.add(comm)
+                logger.info(f"Awarded 5% Online Franchise direct referral ₹{direct_bonus:,.2f} to @{user.sponsor.username} from @{user.username}.")
+
+        # Optional monthly Franchise ROI schedule if Admin configured > 0%
+        roi_pct = float(sw_config.get("franchise_monthly_roi_pct", 0.0) or 0.0)
+        roi_months = int(sw_config.get("franchise_roi_months", 12) or 12)
+        if roi_pct > 0 and roi_months > 0:
+            monthly_roi = round(tier_amt * (roi_pct / 100.0), 2)
+            roi_schedule = MonthlyCashback(
+                user_id=user.id,
+                package_order_id=pkg_order.id,
+                plan_type=pkg_order.plan_type,
+                monthly_amount=monthly_roi,
+                total_months=roi_months,
+                months_paid=0,
+                status="active",
+                reward_target="franchise_roi",
+                direct_referrals_count=0,
+                created_at=now,
+                next_payout_at=now + datetime.timedelta(days=30),
+            )
+            db.add(roi_schedule)
+
+        db.commit()
+        db.refresh(pkg_order)
+        return pkg_order
+
+    # --- Branch B: Standard Package Approval (Plan A / Plan B ₹3,000) ---
     if user.package_status == "capped":
         user.package_earnings_total = 0.0
     user.package_plan = pkg_order.plan_type
@@ -406,13 +498,6 @@ def approve_package_order(db: Session, package_order_id: int, admin_notes: Optio
     if not user.activated_at:
         user.activated_at = now
 
-    # Credit SEPARATE wallets upon package approval:
-    # Plan A (₹3,000):
-    #   1) Cash Product Purchase Wallet: ₹3,000 (100% redeemable against store products anytime)
-    #   2) Separate Discount Wallet: ₹1,500 (50% max discount on separate future orders)
-    # Plan B (₹3,000):
-    #   1) Cash Product Purchase Wallet: ₹500 immediately (Month 1 of 6) + 5 scheduled monthly ₹500 credits
-    #   2) Separate Discount Wallet: ₹3,000 (100% upfront, 50% max discount on separate future orders)
     if pkg_order.plan_type == "plan_a":
         cash_credit = float(pkg_order.tier_amount or 3000.0)
         discount_credit = 1500.0
@@ -429,7 +514,6 @@ def approve_package_order(db: Session, package_order_id: int, admin_notes: Optio
     db.add(pkg_order)
     db.flush()
 
-    # For Plan B, schedule the remaining 5 monthly ₹500 product wallet credits (Total 6 months = ₹3,000)
     if pkg_order.plan_type == "plan_b":
         plan_b_product_schedule = MonthlyCashback(
             user_id=user.id,
@@ -437,7 +521,7 @@ def approve_package_order(db: Session, package_order_id: int, admin_notes: Optio
             plan_type="plan_b",
             monthly_amount=500.0,
             total_months=6,
-            months_paid=1, # Month 1 credited immediately on approval
+            months_paid=1,
             status="active",
             reward_target="product_wallet",
             direct_referrals_count=0,
@@ -448,11 +532,8 @@ def approve_package_order(db: Session, package_order_id: int, admin_notes: Optio
         db.add(plan_b_product_schedule)
         db.flush()
 
-    # Binary volume propagation & pair matching (Package specific ₹300 / ₹400 pairs)
     propagate_package_volume_and_match(db, user)
 
-    # Normal SW Point distribution configurable by Admin (buyer personal_sw + ancestors SW matching/rank progression)
-    sw_config = get_package_sw_config(db)
     sw_to_credit = sw_config["plan_a_sw"] if pkg_order.plan_type == "plan_a" else sw_config["plan_b_sw"]
     if sw_to_credit > 0:
         user.personal_sw = (user.personal_sw or 0.0) + sw_to_credit
@@ -463,7 +544,6 @@ def approve_package_order(db: Session, package_order_id: int, admin_notes: Optio
         check_and_award_commissions(db, user, sw_to_credit)
         logger.info(f"Distributed {sw_to_credit} SW to @{user.username} and ancestors for package #{pkg_order.id} ({pkg_order.plan_type})")
 
-    # Check and upgrade sponsor's direct referral cashback schedule
     if user.sponsor:
         check_and_update_direct_cashback(db, user.sponsor)
 
@@ -473,27 +553,46 @@ def approve_package_order(db: Session, package_order_id: int, admin_notes: Optio
 
 
 def get_package_sw_config(db: Session) -> dict:
-    """Fetches admin-configured SW points awarded for Plan A and Plan B package approvals."""
-    def _read_float(key: str) -> float:
+    """Fetches admin-configured SW points & Online Franchise settings."""
+    def _read_float(key: str, default: float = 0.0) -> float:
         row = db.query(SystemSetting).filter(SystemSetting.key == key).first()
         if not row or row.value is None:
-            return 0.0
+            return default
         try:
             return max(0.0, float(row.value))
         except (ValueError, TypeError):
-            return 0.0
+            return default
 
     return {
-        "plan_a_sw": _read_float("package_plan_a_sw"),
-        "plan_b_sw": _read_float("package_plan_b_sw"),
+        "plan_a_sw": _read_float("package_plan_a_sw", 0.0),
+        "plan_b_sw": _read_float("package_plan_b_sw", 0.0),
+        "franchise_25k_sw": _read_float("franchise_25k_sw", 125.0),
+        "franchise_50k_sw": _read_float("franchise_50k_sw", 250.0),
+        "franchise_100k_sw": _read_float("franchise_100k_sw", 500.0),
+        "franchise_monthly_roi_pct": _read_float("franchise_monthly_roi_pct", 0.0),
+        "franchise_roi_months": int(_read_float("franchise_roi_months", 12.0)),
     }
 
 
-def update_package_sw_config(db: Session, plan_a_sw: float, plan_b_sw: float) -> dict:
-    """Updates admin-configured SW points per package in system_settings."""
+def update_package_sw_config(
+    db: Session,
+    plan_a_sw: float,
+    plan_b_sw: float,
+    franchise_25k_sw: float = 125.0,
+    franchise_50k_sw: float = 250.0,
+    franchise_100k_sw: float = 500.0,
+    franchise_monthly_roi_pct: float = 0.0,
+    franchise_roi_months: int = 12,
+) -> dict:
+    """Updates admin-configured SW points & Online Franchise settings in system_settings."""
     pairs = [
         ("package_plan_a_sw", max(0.0, float(plan_a_sw)), "SW points awarded on Plan A package approval"),
         ("package_plan_b_sw", max(0.0, float(plan_b_sw)), "SW points awarded on Plan B package approval"),
+        ("franchise_25k_sw", max(0.0, float(franchise_25k_sw)), "Binary SW points for ₹25,000 Online Franchise (5% value)"),
+        ("franchise_50k_sw", max(0.0, float(franchise_50k_sw)), "Binary SW points for ₹50,000 Online Franchise (5% value)"),
+        ("franchise_100k_sw", max(0.0, float(franchise_100k_sw)), "Binary SW points for ₹1,00,000 Online Franchise (5% value)"),
+        ("franchise_monthly_roi_pct", max(0.0, float(franchise_monthly_roi_pct)), "Monthly ROI % for Online Franchise"),
+        ("franchise_roi_months", int(max(1, int(franchise_roi_months))), "Duration months for Online Franchise ROI"),
     ]
     for key, val, desc in pairs:
         row = db.query(SystemSetting).filter(SystemSetting.key == key).first()
@@ -503,7 +602,15 @@ def update_package_sw_config(db: Session, plan_a_sw: float, plan_b_sw: float) ->
             row.value = str(val)
         db.add(row)
     db.commit()
-    return {"plan_a_sw": max(0.0, float(plan_a_sw)), "plan_b_sw": max(0.0, float(plan_b_sw))}
+    return {
+        "plan_a_sw": max(0.0, float(plan_a_sw)),
+        "plan_b_sw": max(0.0, float(plan_b_sw)),
+        "franchise_25k_sw": max(0.0, float(franchise_25k_sw)),
+        "franchise_50k_sw": max(0.0, float(franchise_50k_sw)),
+        "franchise_100k_sw": max(0.0, float(franchise_100k_sw)),
+        "franchise_monthly_roi_pct": max(0.0, float(franchise_monthly_roi_pct)),
+        "franchise_roi_months": int(max(1, int(franchise_roi_months))),
+    }
 
 
 def reject_package_order(db: Session, package_order_id: int, admin_notes: Optional[str] = None) -> PackageOrder:

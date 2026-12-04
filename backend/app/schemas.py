@@ -92,6 +92,13 @@ class UserResponse(UserBase):
     package_first_pair_done: bool = False
     package_matched_pairs: int = 0
     package_joined_at: Optional[datetime] = None
+
+    # Online Franchise details
+    franchise_tier: float = 0.0
+    franchise_status: str = "none"
+    franchise_earnings_total: float = 0.0
+    franchise_cap_limit: float = 0.0
+    franchise_joined_at: Optional[datetime] = None
     
     created_at: datetime
     ref_token_left: Optional[str] = None
@@ -670,11 +677,21 @@ class MonthlyCashbackResponse(BaseModel):
 class PackageSWConfigResponse(BaseModel):
     plan_a_sw: float = 0.0
     plan_b_sw: float = 0.0
+    franchise_25k_sw: float = 125.0
+    franchise_50k_sw: float = 250.0
+    franchise_100k_sw: float = 500.0
+    franchise_monthly_roi_pct: float = 0.0
+    franchise_roi_months: int = 12
 
 
 class PackageSWConfigUpdate(BaseModel):
     plan_a_sw: float = Field(..., ge=0.0)
     plan_b_sw: float = Field(..., ge=0.0)
+    franchise_25k_sw: float = Field(125.0, ge=0.0)
+    franchise_50k_sw: float = Field(250.0, ge=0.0)
+    franchise_100k_sw: float = Field(500.0, ge=0.0)
+    franchise_monthly_roi_pct: float = Field(0.0, ge=0.0, le=100.0)
+    franchise_roi_months: int = Field(12, ge=1, le=60)
 
 
 

@@ -46,6 +46,13 @@ class User(Base):
     package_first_pair_done = Column(Boolean, default=False) # 2:1 or 1:2 first pair requirement
     package_matched_pairs = Column(Integer, default=0)   # Total pairs matched
     package_joined_at = Column(DateTime, nullable=True)
+
+    # Online Franchise Package details (₹25k, ₹50k, ₹1L Tiers; 200% Combined Re-Topup Cap)
+    franchise_tier = Column(Float, default=0.0)
+    franchise_status = Column(String, default="none") # 'none', 'active', 'capped'
+    franchise_earnings_total = Column(Float, default=0.0) # All income combined (ROI + Binary + Direct Referral)
+    franchise_cap_limit = Column(Float, default=0.0) # 2.0 * franchise_tier (200%)
+    franchise_joined_at = Column(DateTime, nullable=True)
     
     # Rank / Level Progression
     current_level = Column(Integer, default=0) # 0: Member, 1: Level 1, 2: Level 2, etc.

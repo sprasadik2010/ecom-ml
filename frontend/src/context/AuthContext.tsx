@@ -57,6 +57,11 @@ export interface User {
   package_first_pair_done?: boolean;
   package_matched_pairs?: number;
   package_joined_at?: string | null;
+  franchise_tier?: number;
+  franchise_status?: string;
+  franchise_earnings_total?: number;
+  franchise_cap_limit?: number;
+  franchise_joined_at?: string | null;
 }
 
 export interface PackageOrder {
@@ -64,7 +69,7 @@ export interface PackageOrder {
   user_id: number;
   user_username?: string;
   user_full_name?: string;
-  plan_type: 'plan_a' | 'plan_b';
+  plan_type: 'plan_a' | 'plan_b' | 'franchise_25k' | 'franchise_50k' | 'franchise_100k' | 'franchise';
   tier_amount: number;
   status: 'pending' | 'approved' | 'rejected';
   payment_method?: string;
@@ -90,12 +95,12 @@ export interface MonthlyCashback {
   user_id: number;
   user_username?: string;
   package_order_id?: number | null;
-  plan_type: 'plan_a' | 'plan_b';
+  plan_type: string;
   monthly_amount: number;
   total_months: number;
   months_paid: number;
   status: 'active' | 'completed' | 'paused';
-  reward_target?: 'cash' | 'product_wallet';
+  reward_target?: 'cash' | 'product_wallet' | 'franchise_roi';
   direct_referrals_count: number;
   last_payout_at?: string | null;
   next_payout_at?: string | null;

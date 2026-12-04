@@ -9,7 +9,6 @@ import {
   Loader,
   CheckCircle2,
   QrCode,
-  Copy,
   Check,
   ExternalLink,
   Smartphone,
@@ -17,9 +16,6 @@ import {
   Hash,
   Sparkles,
   Clock,
-  ChevronDown,
-  ChevronUp,
-  RefreshCw,
   XCircle,
   AlertCircle
 } from 'lucide-react';
@@ -46,9 +42,9 @@ export const Checkout: React.FC = () => {
   const [lastPlacedOrder, setLastPlacedOrder] = useState<{ id: number; amount: number; sw: number; upi_trans_id?: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [copiedUpi, setCopiedUpi] = useState(false);
-  const [showOptionalUtr, setShowOptionalUtr] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
+  const [paymentProofUrl, setPaymentProofUrl] = useState('');
+  const [uploadingProof, setUploadingProof] = useState(false);
 
   // Merchant UPI Config from backend (Sharath Kumar)
   const [merchantUpiId, setMerchantUpiId] = useState('sharathponnammu@oksbi');
@@ -131,10 +127,30 @@ export const Checkout: React.FC = () => {
     return `upi://pay?pa=${encodeURIComponent(merchantUpiId)}&pn=${encodeURIComponent(merchantUpiName)}&am=${amountVal}&cu=INR&tn=${encodeURIComponent(noteVal)}&aid=uGICAgIDVx_jpXQ`;
   };
 
-  const handleCopyUpiId = () => {
-    navigator.clipboard.writeText(merchantUpiId);
-    setCopiedUpi(true);
-    setTimeout(() => setCopiedUpi(false), 2000);
+  const handleProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !token) return;
+    setUploadingProof(true);
+    setError('');
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      const res = await fetch(`${API_BASE_URL}/packages/upload-proof`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setPaymentProofUrl(data.image_url);
+      } else {
+        setError('Could not upload screenshot. Please enter your 12-digit UTR number instead.');
+      }
+    } catch {
+      setError('Failed to upload screenshot.');
+    } finally {
+      setUploadingProof(false);
+    }
   };
 
   // STEP 1: Pre-create order on backend BEFORE opening UPI app
@@ -253,21 +269,27 @@ export const Checkout: React.FC = () => {
     }
   };
 
-  // STEP 2: One-tap confirmation when customer returns from UPI app (no typing required!)
+  // STEP 2: Payment confirmation requiring UTR or Payment Proof Screenshot
   const handleConfirmPayment = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (loading) return;
+    if (loading || uploadingProof) return;
     if (!activeOrder) return;
+
+    if (activeOrder.amount > 0 && !upiTransId.trim() && !paymentProofUrl) {
+      setError('Please complete your Google Pay / UPI payment first, then enter the 12-digit UPI UTR / Transaction ID or upload the payment screenshot.');
+      return;
+    }
 
     setLoading(true);
     setError('');
 
     try {
-      const transId = upiTransId.trim() || `UPI-APP-CONFIRMED-#${activeOrder.id}`;
+      const transId = upiTransId.trim() || `SCREENSHOT-PROOF-#${activeOrder.id}`;
       const checkoutPayload = {
         payment_method: 'upi_qr',
         upi_trans_id: transId,
         upi_payer_vpa: upiPayerVpa.trim() || undefined,
+        payment_proof_url: paymentProofUrl || undefined,
         shipping_name: fullName.trim() || activeOrder.shipping_name || undefined,
       };
 
@@ -449,17 +471,7 @@ export const Checkout: React.FC = () => {
             </div>
             <div className="flex justify-between items-center py-1 border-b border-slate-850">
               <span className="text-slate-400">Payee UPI ID (VPA):</span>
-              <div className="flex items-center gap-2">
-                <span className="font-mono font-bold text-amber-400 select-all">{merchantUpiId}</span>
-                <button
-                  type="button"
-                  onClick={handleCopyUpiId}
-                  className="px-2 py-0.5 bg-slate-850 hover:bg-slate-800 text-slate-300 rounded text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-                >
-                  {copiedUpi ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
-                  <span>{copiedUpi ? 'Copied' : 'Copy'}</span>
-                </button>
-              </div>
+              <span className="font-mono font-bold text-amber-400">{merchantUpiId}</span>
             </div>
             <div className="flex justify-between items-center py-1">
               <span className="text-slate-400">UPI Payment Note:</span>
@@ -469,48 +481,23 @@ export const Checkout: React.FC = () => {
             </div>
           </div>
 
-          {/* Primary Action: ONE TAP CONFIRMATION (No typing required!) */}
-          <div className="space-y-3 pt-2">
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => handleConfirmPayment()}
-              className="w-full py-4 px-6 rounded-xl font-black text-sm flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 shadow-emerald-500/20 active:scale-98 disabled:opacity-50"
-            >
-              {loading ? (
-                <>
-                  <Loader size={16} className="animate-spin" />
-                  <span>Logging Your Payment...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 size={20} className="text-slate-950" />
-                  <span>I Have Completed Payment</span>
-                </>
-              )}
-            </button>
-            <p className="text-[11px] text-center text-slate-400 font-normal">
-              ⚡ <strong>Zero typing needed:</strong> Tap above after paying in GPay/PhonePe to register your confirmation with the admin.
-            </p>
-          </div>
-
-          {/* Re-Open UPI App / View QR Code Controls */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-850">
+          {/* Direct Launch Google Pay / UPI App with exact pre-filled amount + QR toggle */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <a
               href={getUpiDeepLink(activeOrder.id, activeOrder.amount)}
-              className="py-2.5 px-3 bg-slate-850 hover:bg-slate-800 text-slate-200 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer border border-slate-800"
+              className="py-3 px-4 bg-emerald-500 hover:bg-emerald-600 text-slate-950 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-lg shadow-emerald-500/20"
             >
-              <Smartphone size={14} className="text-emerald-400" />
-              <span>Reopen UPI App</span>
-              <ExternalLink size={12} className="text-slate-400" />
+              <Smartphone size={15} />
+              <span>Pay ₹{activeOrder.amount.toFixed(2)} via GPay / UPI</span>
+              <ExternalLink size={12} />
             </a>
             <button
               type="button"
               onClick={() => setShowQrModal(!showQrModal)}
-              className="py-2.5 px-3 bg-slate-850 hover:bg-slate-800 text-slate-200 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer border border-slate-800"
+              className="py-3 px-4 bg-slate-850 hover:bg-slate-800 text-slate-200 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer border border-slate-800"
             >
               <QrCode size={14} className="text-amber-400" />
-              <span>{showQrModal ? 'Hide QR Code' : 'Scan QR Code'}</span>
+              <span>{showQrModal ? 'Hide QR Code' : 'Show QR Code'}</span>
             </button>
           </div>
 
@@ -525,65 +512,63 @@ export const Checkout: React.FC = () => {
                 />
               </div>
               <span className="text-[11px] font-mono text-slate-400 mt-2">
-                Scan with GPay / PhonePe / Paytm / BHIM
+                Scan with Google Pay / PhonePe / Paytm
               </span>
             </div>
           )}
 
-          {/* Optional Helper: 12-Digit UTR Input (Non-blocking) */}
-          <div className="pt-2 border-t border-slate-850">
-            <button
-              type="button"
-              onClick={() => setShowOptionalUtr(!showOptionalUtr)}
-              className="w-full flex items-center justify-between text-xs text-slate-400 hover:text-slate-200 py-1 transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-1.5">
-                <Hash size={13} className="text-amber-400" />
-                <span>Have the 12-digit UPI UTR number? (Optional)</span>
-              </span>
-              {showOptionalUtr ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-            </button>
+          {/* Required Payment Proof: 12-Digit UTR or Payment Screenshot */}
+          <form onSubmit={handleConfirmPayment} className="p-4 bg-slate-950/60 rounded-xl border border-slate-855 space-y-3 text-xs">
+            <div className="font-bold text-amber-400 flex items-center gap-1.5">
+              <Hash size={14} />
+              <span>Verify Your Payment Proof (UTR or Screenshot Required)</span>
+            </div>
+            <div>
+              <label className="text-slate-300 font-semibold block mb-1">
+                12-Digit UPI Transaction ID / UTR *
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. 408923451234"
+                value={upiTransId}
+                onChange={(e) => setUpiTransId(e.target.value)}
+                className="w-full bg-slate-900 border border-slate-750 focus:border-amber-500 rounded-lg p-2.5 text-amber-300 font-mono font-bold tracking-wider focus:outline-none"
+              />
+            </div>
 
-            {showOptionalUtr && (
-              <div className="mt-3 p-3.5 bg-slate-950/60 rounded-xl border border-slate-855 space-y-3 text-xs animate-fadeIn">
-                <div>
-                  <label className="text-slate-300 font-semibold block mb-1">
-                    12-Digit UPI Transaction ID / UTR (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. 408923451234"
-                    value={upiTransId}
-                    onChange={(e) => setUpiTransId(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-750 focus:border-amber-500 rounded p-2 text-amber-300 font-mono font-bold tracking-wider focus:outline-none"
-                  />
-                  <span className="text-[10px] text-slate-500 mt-1 block">
-                    You do NOT have to type this to place your order. It just helps the admin verify even faster.
-                  </span>
-                </div>
-                <div>
-                  <label className="text-slate-400 block mb-1">
-                    Your UPI ID / Mobile (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. yourname@oksbi"
-                    value={upiPayerVpa}
-                    onChange={(e) => setUpiPayerVpa(e.target.value)}
-                    className="w-full bg-slate-900 border border-slate-800 rounded p-2 text-slate-300 font-mono focus:outline-none focus:border-amber-500 text-xs"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleConfirmPayment()}
-                  disabled={loading}
-                  className="w-full py-2 bg-slate-800 hover:bg-slate-750 text-slate-200 font-bold rounded-lg text-xs transition-colors"
-                >
-                  Submit with UTR
-                </button>
-              </div>
-            )}
-          </div>
+            <div>
+              <label className="text-slate-300 font-semibold block mb-1">
+                Or Upload Google Pay / UPI Payment Screenshot
+              </label>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handleProofUpload}
+                disabled={uploadingProof}
+                className="w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-slate-800 file:text-slate-200 hover:file:bg-slate-700 cursor-pointer"
+              />
+              {uploadingProof && <p className="text-[10px] text-amber-400 mt-1">Uploading proof screenshot...</p>}
+              {paymentProofUrl && <p className="text-[10px] text-emerald-400 mt-1 font-bold">✓ Payment screenshot attached</p>}
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || uploadingProof}
+              className="w-full py-3.5 px-6 rounded-xl font-black text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 shadow-emerald-500/20 disabled:opacity-50"
+            >
+              {loading ? (
+                <>
+                  <Loader size={16} className="animate-spin" />
+                  <span>Submitting Verification...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 size={18} className="text-slate-950" />
+                  <span>Confirm Payment & Submit Order</span>
+                </>
+              )}
+            </button>
+          </form>
 
           {/* Footer Info & Cancel Option */}
           <div className="pt-2 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-500 gap-2 border-t border-slate-850/60">
@@ -782,19 +767,10 @@ export const Checkout: React.FC = () => {
 
                 <div>
                   <span className="text-slate-400 text-[11px] block">Payee UPI ID (VPA):</span>
-                  <div className="flex flex-wrap items-center gap-2 mt-1">
-                    <span className="font-mono font-bold text-amber-500 bg-slate-900 px-3 py-1.5 rounded border border-slate-800 text-xs sm:text-sm select-all break-all">
+                  <div className="mt-1">
+                    <span className="font-mono font-bold text-amber-500 bg-slate-900 px-3 py-1.5 rounded border border-slate-800 text-xs sm:text-sm inline-block break-all">
                       {merchantUpiId}
                     </span>
-                    <button
-                      type="button"
-                      onClick={handleCopyUpiId}
-                      className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-750 text-slate-200 rounded border border-slate-700 font-semibold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                      title="Copy UPI ID"
-                    >
-                      {copiedUpi ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
-                      <span>{copiedUpi ? 'Copied!' : 'Copy'}</span>
-                    </button>
                   </div>
                 </div>
 
@@ -831,10 +807,9 @@ export const Checkout: React.FC = () => {
                     <span>How it works:</span>
                   </div>
                   <ol className="list-decimal list-inside space-y-1 text-slate-400 text-[10.5px] pl-1">
-                    <li>Tap the green button above to open Google Pay or PhonePe.</li>
-                    <li>Your order is <strong>automatically created and saved</strong> in our system.</li>
-                    <li>After paying, simply return to this page and tap <strong>"I Have Paid"</strong>.</li>
-                    <li>No need to hunt or copy any 12-digit transaction ID!</li>
+                    <li>Tap the green button above to launch Google Pay / PhonePe with your exact payable amount.</li>
+                    <li>Your order is <strong>registered in our system</strong>.</li>
+                    <li>Complete the payment in GPay/UPI, then enter the 12-digit UTR or upload the receipt screenshot to verify & confirm!</li>
                   </ol>
                 </div>
               </div>

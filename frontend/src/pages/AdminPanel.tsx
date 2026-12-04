@@ -288,7 +288,7 @@ interface MonthlyCashbackItem {
   total_months: number;
   months_paid: number;
   status: string;
-  reward_target?: 'cash' | 'product_wallet';
+  reward_target?: 'cash' | 'product_wallet' | 'franchise_roi';
   direct_referrals_count: number;
   last_payout_at?: string | null;
   next_payout_at?: string | null;
@@ -324,12 +324,28 @@ export const AdminPanel: React.FC = () => {
   const [packageOrders, setPackageOrders] = useState<PackageOrderItem[]>([]);
   const [monthlyCashbacks, setMonthlyCashbacks] = useState<MonthlyCashbackItem[]>([]);
   const [packageFilter, setPackageFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
-  const [packagePlanFilter, setPackagePlanFilter] = useState<'all' | 'plan_a' | 'plan_b'>('all');
+  const [packagePlanFilter, setPackagePlanFilter] = useState<'all' | 'plan_a' | 'plan_b' | 'franchise_25k' | 'franchise_50k' | 'franchise_100k'>('all');
   const [packageSearch, setPackageSearch] = useState('');
   const [approvingPackageId, setApprovingPackageId] = useState<number | null>(null);
   const [rejectingPackageId, setRejectingPackageId] = useState<number | null>(null);
   const [packageProofModalUrl, setPackageProofModalUrl] = useState<string | null>(null);
-  const [packageSwForm, setPackageSwForm] = useState<{ plan_a_sw: number; plan_b_sw: number }>({ plan_a_sw: 0, plan_b_sw: 0 });
+  const [packageSwForm, setPackageSwForm] = useState<{
+    plan_a_sw: number;
+    plan_b_sw: number;
+    franchise_25k_sw: number;
+    franchise_50k_sw: number;
+    franchise_100k_sw: number;
+    franchise_monthly_roi_pct: number;
+    franchise_roi_months: number;
+  }>({
+    plan_a_sw: 0,
+    plan_b_sw: 0,
+    franchise_25k_sw: 125,
+    franchise_50k_sw: 250,
+    franchise_100k_sw: 500,
+    franchise_monthly_roi_pct: 0,
+    franchise_roi_months: 12,
+  });
   const [savingPackageSw, setSavingPackageSw] = useState(false);
 
   // ImgBB Cloud Storage State
@@ -1030,7 +1046,12 @@ export const AdminPanel: React.FC = () => {
         const data = await res.json();
         setPackageSwForm({
           plan_a_sw: Number(data.plan_a_sw || 0),
-          plan_b_sw: Number(data.plan_b_sw || 0)
+          plan_b_sw: Number(data.plan_b_sw || 0),
+          franchise_25k_sw: Number(data.franchise_25k_sw ?? 125),
+          franchise_50k_sw: Number(data.franchise_50k_sw ?? 250),
+          franchise_100k_sw: Number(data.franchise_100k_sw ?? 500),
+          franchise_monthly_roi_pct: Number(data.franchise_monthly_roi_pct || 0),
+          franchise_roi_months: Number(data.franchise_roi_months || 12),
         });
       }
     } catch (err) {
@@ -1051,7 +1072,12 @@ export const AdminPanel: React.FC = () => {
         },
         body: JSON.stringify({
           plan_a_sw: Math.max(0, Number(packageSwForm.plan_a_sw) || 0),
-          plan_b_sw: Math.max(0, Number(packageSwForm.plan_b_sw) || 0)
+          plan_b_sw: Math.max(0, Number(packageSwForm.plan_b_sw) || 0),
+          franchise_25k_sw: Math.max(0, Number(packageSwForm.franchise_25k_sw) || 0),
+          franchise_50k_sw: Math.max(0, Number(packageSwForm.franchise_50k_sw) || 0),
+          franchise_100k_sw: Math.max(0, Number(packageSwForm.franchise_100k_sw) || 0),
+          franchise_monthly_roi_pct: Math.max(0, Number(packageSwForm.franchise_monthly_roi_pct) || 0),
+          franchise_roi_months: Math.max(1, Number(packageSwForm.franchise_roi_months) || 12),
         })
       });
       if (!res.ok) {
@@ -1059,8 +1085,16 @@ export const AdminPanel: React.FC = () => {
         throw new Error(data.detail || 'Failed to update package SW configuration.');
       }
       const data = await res.json();
-      setPackageSwForm({ plan_a_sw: data.plan_a_sw, plan_b_sw: data.plan_b_sw });
-      triggerSuccess(`Saved Package SW Points: Plan A = ${data.plan_a_sw} SW, Plan B = ${data.plan_b_sw} SW!`);
+      setPackageSwForm({
+        plan_a_sw: data.plan_a_sw,
+        plan_b_sw: data.plan_b_sw,
+        franchise_25k_sw: data.franchise_25k_sw,
+        franchise_50k_sw: data.franchise_50k_sw,
+        franchise_100k_sw: data.franchise_100k_sw,
+        franchise_monthly_roi_pct: data.franchise_monthly_roi_pct,
+        franchise_roi_months: data.franchise_roi_months,
+      });
+      triggerSuccess(`Saved Package & Online Franchise Settings!`);
     } catch (err: any) {
       triggerError(err.message || 'Error saving package SW settings.');
     } finally {
@@ -4137,25 +4171,35 @@ export const AdminPanel: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Admin-Configurable Package SW Points Setting */}
+                {/* Admin-Configurable Package & Online Franchise SW Settings */}
                 <form
                   onSubmit={handleSavePackageSwConfig}
-                  className="mt-6 pt-6 border-t border-slate-850 flex flex-col lg:flex-row lg:items-end justify-between gap-4 bg-slate-950/50 p-4 rounded-xl border border-slate-800"
+                  className="mt-6 pt-6 border-t border-slate-850 space-y-4 bg-slate-950/50 p-4 rounded-xl border border-slate-800"
                 >
-                  <div className="space-y-1 max-w-xl">
-                    <h3 className="text-xs font-extrabold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
-                      <Zap size={14} />
-                      <span>Package SW Points Distribution Setting</span>
-                    </h3>
-                    <p className="text-[11px] text-slate-400 leading-relaxed">
-                      Set how many SW points are awarded to the buyer & propagated to upline ancestors (standard SW matching & rank progression) when a ₹3,000 package order is approved.
-                    </p>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-xs font-extrabold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
+                        <Zap size={14} />
+                        <span>Package & Online Franchise SW / ROI Distribution Settings</span>
+                      </h3>
+                      <p className="text-[11px] text-slate-400 leading-relaxed mt-0.5">
+                        Configure SW points propagated into the binary tree on approval (default Franchise SW = 5% matched value @ ₹10/SW). Direct Sponsor also gets 5% flat on Franchises.
+                      </p>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={savingPackageSw}
+                      className="px-4 py-2 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-black text-xs rounded-lg transition-all shadow cursor-pointer flex items-center gap-1.5 shrink-0 w-fit"
+                    >
+                      {savingPackageSw ? <RefreshCw size={12} className="animate-spin" /> : <Save size={13} />}
+                      <span>{savingPackageSw ? 'Saving...' : 'Save Settings'}</span>
+                    </button>
                   </div>
 
-                  <div className="flex flex-wrap items-end gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
                     <div>
                       <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
-                        Plan A SW
+                        Plan A SW (₹3k)
                       </label>
                       <input
                         type="number"
@@ -4163,13 +4207,13 @@ export const AdminPanel: React.FC = () => {
                         step="1"
                         value={packageSwForm.plan_a_sw}
                         onChange={(e) => setPackageSwForm(prev => ({ ...prev, plan_a_sw: Number(e.target.value) || 0 }))}
-                        className="w-28 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-amber-300 focus:outline-none focus:border-amber-500"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-amber-300 focus:outline-none focus:border-amber-500"
                       />
                     </div>
 
                     <div>
                       <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">
-                        Plan B SW
+                        Plan B SW (Hidden)
                       </label>
                       <input
                         type="number"
@@ -4177,18 +4221,81 @@ export const AdminPanel: React.FC = () => {
                         step="1"
                         value={packageSwForm.plan_b_sw}
                         onChange={(e) => setPackageSwForm(prev => ({ ...prev, plan_b_sw: Number(e.target.value) || 0 }))}
-                        className="w-28 bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs font-mono font-bold text-emerald-300 focus:outline-none focus:border-emerald-500"
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-slate-400 focus:outline-none focus:border-slate-500"
                       />
                     </div>
 
-                    <button
-                      type="submit"
-                      disabled={savingPackageSw}
-                      className="px-4 py-1.5 bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-slate-950 font-black text-xs rounded-lg transition-all shadow cursor-pointer flex items-center gap-1.5 h-[30px]"
-                    >
-                      {savingPackageSw ? <RefreshCw size={12} className="animate-spin" /> : <Save size={13} />}
-                      <span>{savingPackageSw ? 'Saving...' : 'Save SW'}</span>
-                    </button>
+                    <div>
+                      <label className="text-[10px] font-bold text-indigo-300 uppercase block mb-1">
+                        Franchise 25k SW
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        value={packageSwForm.franchise_25k_sw}
+                        onChange={(e) => setPackageSwForm(prev => ({ ...prev, franchise_25k_sw: Number(e.target.value) || 0 }))}
+                        className="w-full bg-slate-900 border border-indigo-700/60 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-indigo-300 focus:outline-none focus:border-indigo-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-indigo-300 uppercase block mb-1">
+                        Franchise 50k SW
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        value={packageSwForm.franchise_50k_sw}
+                        onChange={(e) => setPackageSwForm(prev => ({ ...prev, franchise_50k_sw: Number(e.target.value) || 0 }))}
+                        className="w-full bg-slate-900 border border-indigo-700/60 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-indigo-300 focus:outline-none focus:border-indigo-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-indigo-300 uppercase block mb-1">
+                        Franchise 1L SW
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        step="1"
+                        value={packageSwForm.franchise_100k_sw}
+                        onChange={(e) => setPackageSwForm(prev => ({ ...prev, franchise_100k_sw: Number(e.target.value) || 0 }))}
+                        className="w-full bg-slate-900 border border-indigo-700/60 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-indigo-300 focus:outline-none focus:border-indigo-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-emerald-300 uppercase block mb-1">
+                        Franchise ROI %/mo
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.5"
+                        value={packageSwForm.franchise_monthly_roi_pct}
+                        onChange={(e) => setPackageSwForm(prev => ({ ...prev, franchise_monthly_roi_pct: Number(e.target.value) || 0 }))}
+                        className="w-full bg-slate-900 border border-emerald-700/60 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-emerald-300 focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-emerald-300 uppercase block mb-1">
+                        ROI Months
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        step="1"
+                        value={packageSwForm.franchise_roi_months}
+                        onChange={(e) => setPackageSwForm(prev => ({ ...prev, franchise_roi_months: Number(e.target.value) || 12 }))}
+                        className="w-full bg-slate-900 border border-emerald-700/60 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-emerald-300 focus:outline-none focus:border-emerald-400"
+                      />
+                    </div>
                   </div>
                 </form>
               </div>
@@ -4234,8 +4341,11 @@ export const AdminPanel: React.FC = () => {
                       className="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-amber-500 cursor-pointer"
                     >
                       <option value="all">All Plans</option>
-                      <option value="plan_a">Plan A (Instant)</option>
-                      <option value="plan_b">Plan B (Advance)</option>
+                      <option value="plan_a">Plan A (₹3,000)</option>
+                      <option value="plan_b">Plan B (Hidden)</option>
+                      <option value="franchise_25k">Franchise ₹25,000</option>
+                      <option value="franchise_50k">Franchise ₹50,000</option>
+                      <option value="franchise_100k">Franchise ₹1,00,000</option>
                     </select>
                   </div>
                 </div>
@@ -4281,17 +4391,29 @@ export const AdminPanel: React.FC = () => {
                             {/* Plan & Tier */}
                             <td className="py-3.5 px-3">
                               <span className={`px-2 py-0.5 rounded text-[10px] font-bold block w-fit mb-1 ${
-                                order.plan_type === 'plan_b' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                                order.plan_type.startsWith('franchise')
+                                  ? 'bg-indigo-500/10 text-indigo-300 border border-indigo-500/30'
+                                  : order.plan_type === 'plan_b'
+                                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                                  : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
                               }`}>
-                                {order.plan_type.toUpperCase().replace('_', ' ')}
+                                {order.plan_type.toUpperCase().replace(/_/g, ' ')}
                               </span>
                               <span className="font-mono font-black text-slate-100 text-sm">₹{order.tier_amount.toLocaleString('en-IN')}</span>
-                              <span className="text-[10px] text-emerald-400 block">
-                                Cash Wallet: {order.plan_type === 'plan_a' ? '₹3,000' : '₹500/mo × 6'}
-                              </span>
-                              <span className="text-[10px] text-amber-400 block">
-                                Discount Wallet: ₹{order.plan_type === 'plan_a' ? '1,500' : '3,000'}
-                              </span>
+                              {order.plan_type.startsWith('franchise') ? (
+                                <span className="text-[10px] text-indigo-300 block">
+                                  5% Binary + 5% Direct Referral • 200% Cap
+                                </span>
+                              ) : (
+                                <>
+                                  <span className="text-[10px] text-emerald-400 block">
+                                    Cash Wallet: {order.plan_type === 'plan_a' ? '₹3,000' : '₹500/mo × 6'}
+                                  </span>
+                                  <span className="text-[10px] text-amber-400 block">
+                                    Discount Wallet: ₹{order.plan_type === 'plan_a' ? '1,500' : '3,000'}
+                                  </span>
+                                </>
+                              )}
                             </td>
 
                             {/* Payment Proof / UTR */}
@@ -4442,14 +4564,28 @@ export const AdminPanel: React.FC = () => {
                             <td className="py-3 px-3 font-bold text-slate-200">@{cb.user_username || `user_${cb.user_id}`}</td>
                             <td className="py-3 px-3">
                               <span className="uppercase text-[10px] font-bold text-slate-300 block">
-                                {cb.plan_type.toUpperCase().replace('_', ' ')}
+                                {cb.plan_type.toUpperCase().replace(/_/g, ' ')}
                               </span>
-                              <span className={`text-[9.5px] font-bold ${cb.reward_target === 'product_wallet' ? 'text-amber-400' : 'text-emerald-400'}`}>
-                                {cb.reward_target === 'product_wallet' ? 'Product Wallet Credit' : 'Referral Cashback'}
+                              <span className={`text-[9.5px] font-bold ${
+                                cb.reward_target === 'product_wallet'
+                                  ? 'text-amber-400'
+                                  : cb.reward_target === 'franchise_roi'
+                                  ? 'text-indigo-400'
+                                  : 'text-emerald-400'
+                              }`}>
+                                {cb.reward_target === 'product_wallet'
+                                  ? 'Product Wallet Credit'
+                                  : cb.reward_target === 'franchise_roi'
+                                  ? 'Franchise Monthly Return'
+                                  : 'Referral Cashback'}
                               </span>
                             </td>
                             <td className="py-3 px-3 font-bold text-amber-300">
-                              {cb.reward_target === 'product_wallet' ? 'N/A (Monthly Stock)' : `${cb.direct_referrals_count} Directs`}
+                              {cb.reward_target === 'product_wallet'
+                                ? 'N/A (Monthly Stock)'
+                                : cb.reward_target === 'franchise_roi'
+                                ? '200% Combined Cap'
+                                : `${cb.direct_referrals_count} Directs`}
                             </td>
                             <td className="py-3 px-3 font-mono font-black text-emerald-400">₹{cb.monthly_amount.toFixed(2)}/mo</td>
                             <td className="py-3 px-3 font-mono text-slate-300">

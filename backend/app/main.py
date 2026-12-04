@@ -1516,8 +1516,9 @@ def user_subscribe_package(
     or Plan B (Advance Purchase ₹3,000).
     """
     plan = data.plan_type.lower().strip()
-    if plan not in ["plan_a", "plan_b"]:
-        raise HTTPException(status_code=400, detail="Invalid plan type. Must be 'plan_a' or 'plan_b'.")
+    allowed_plans = ["plan_a", "plan_b", "franchise_25k", "franchise_50k", "franchise_100k", "franchise"]
+    if plan not in allowed_plans:
+        raise HTTPException(status_code=400, detail="Invalid plan type selected.")
 
     # If payment proof uploaded, resolve image URL
     if data.payment_proof_url:
@@ -1566,8 +1567,17 @@ def admin_update_package_config(
     current_admin: models.User = Depends(auth.get_current_admin),
     db: Session = Depends(get_db)
 ):
-    updated = crud.update_package_sw_config(db, config.plan_a_sw, config.plan_b_sw)
-    logger.info(f"Admin @{current_admin.username} updated package SW config: Plan A={updated['plan_a_sw']} SW, Plan B={updated['plan_b_sw']} SW")
+    updated = crud.update_package_sw_config(
+        db,
+        config.plan_a_sw,
+        config.plan_b_sw,
+        config.franchise_25k_sw,
+        config.franchise_50k_sw,
+        config.franchise_100k_sw,
+        config.franchise_monthly_roi_pct,
+        config.franchise_roi_months,
+    )
+    logger.info(f"Admin @{current_admin.username} updated package & franchise config: {updated}")
     return updated
 
 

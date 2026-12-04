@@ -918,7 +918,7 @@ export const Dashboard: React.FC = () => {
                 <h3 className="font-extrabold text-sm sm:text-base text-slate-100">
                   {user.package_status === 'active' || user.package_status === 'capped'
                     ? (user.package_plan === 'plan_b' ? 'Plan B: Advance Purchase Package' : 'Plan A: Instant Purchase Package')
-                    : 'Business Starter Packages (Plan A & Plan B)'}
+                    : 'Business Starter Packages & Online Franchise'}
                 </h3>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
                   user.package_status === 'active'
@@ -933,7 +933,7 @@ export const Dashboard: React.FC = () => {
               <p className="text-slate-400 text-xs mt-0.5">
                 {user.package_status === 'active' || user.package_status === 'capped'
                   ? `Package Tier: ₹${(user.package_tier || 3000).toLocaleString('en-IN')} • 50% Store Discount Available`
-                  : 'Join with ₹3,000 to get instant products, 50% store purchase wallet credits, and 15-month cashbacks.'}
+                  : 'Join Plan A (₹3,000) or Online Franchise (₹25k / ₹50k / ₹1L) from your Packages center.'}
               </p>
             </div>
           </div>
@@ -992,6 +992,25 @@ export const Dashboard: React.FC = () => {
             <span className="text-[10px] text-slate-500">Ceiling: ₹5,000/day</span>
           </div>
         </div>
+
+        {(user.franchise_status === 'active' || user.franchise_status === 'capped') && (
+          <div className="mt-4 pt-4 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-1 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 font-bold">
+                Online Franchise: ₹{(user.franchise_tier || 0).toLocaleString('en-IN')}
+              </span>
+              <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                user.franchise_status === 'capped' ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'
+              }`}>
+                {user.franchise_status}
+              </span>
+            </div>
+            <div className="text-slate-300 font-mono">
+              Combined Earnings: <strong className="text-emerald-400">₹{(user.franchise_earnings_total || 0).toLocaleString('en-IN')}</strong> /{' '}
+              <span className="text-amber-300">200% Cap: ₹{(user.franchise_cap_limit || ((user.franchise_tier || 0) * 2)).toLocaleString('en-IN')}</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Grid: 4 Core Stat Cards */}
